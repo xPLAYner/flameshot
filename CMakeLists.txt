@@ -63,6 +63,10 @@ endif()
 
 
 # Configuration options
+# Our own builds: a label shown after the version (e.g. "-mine.1"), and the 4th field of the Windows versions.
+# An empty label leaves every version exactly as the original's.
+set(FLAMESHOT_BUILD_SUFFIX "" CACHE STRING "Label shown after the version, e.g. -mine.1")
+set(FLAMESHOT_BUILD_NUMBER 1 CACHE STRING "4th field of the Windows file and installer versions")
 set(DEFAULT_USE_PORTABLE_CONFIG FALSE)
 if(WIN32)
   set(DEFAULT_USE_PORTABLE_CONFIG TRUE)
@@ -70,8 +74,8 @@ if(WIN32)
   add_definitions(-DFLAMESHOT_VERSION_MAJOR=${CMAKE_PROJECT_VERSION_MAJOR})
   add_definitions(-DFLAMESHOT_VERSION_MINOR=${CMAKE_PROJECT_VERSION_MINOR})
   add_definitions(-DFLAMESHOT_VERSION_BUGFIX=${CMAKE_PROJECT_VERSION_PATCH})
-  add_definitions(-DFLAMESHOT_VERSION_BUILD=1)
-  add_definitions(-DFLAMESHOT_VERSION_STRING="${PROJECT_VERSION}")
+  add_definitions(-DFLAMESHOT_VERSION_BUILD=${FLAMESHOT_BUILD_NUMBER})
+  add_definitions(-DFLAMESHOT_VERSION_STRING="${PROJECT_VERSION}${FLAMESHOT_BUILD_SUFFIX}")
 elseif(APPLE)
   set(Qt6_DIR "$(brew --prefix qt6)/lib/cmake/Qt6/" CACHE PATH "directory where Qt6Config.cmake exists.")
 endif()
@@ -171,6 +175,11 @@ set(CPACK_PACKAGE_DESCRIPTION_FILE "${CMAKE_SOURCE_DIR}/README.md") # TODO: Wher
 if(WIN32)
   # Include all dynamically linked runtime libraries such as MSVCRxxx.dll
   include(InstallRequiredSystemLibraries)
+
+  if(NOT FLAMESHOT_BUILD_SUFFIX STREQUAL "")
+    # Windows Installer compares only the first three fields, so this still replaces the same version.
+    set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION}.${FLAMESHOT_BUILD_NUMBER})
+  endif()
 
   if(USE_PORTABLE_CONFIG)
     set(CPACK_PACKAGE_FILE_NAME "${PROJECT_NAME}-${PROJECT_VERSION}-win64")

@@ -125,6 +125,7 @@ private:
     void initSelection();
     void initShortcuts();
     void initButtons();
+    void applyStartingTool();
     void initHelpMessage();
     void initQuitPrompt();
     void updateSizeIndicator();
@@ -233,4 +234,11 @@ private:
     int m_gridSize{ 10 };
 
     bool m_clipboardWorkaroundDone{ false };
+
+    // Tool switched on once an area is selected (startingTool setting)
+    QPointer<CaptureToolButton> m_startingToolButton;
+    bool m_startingToolApplied{ false };
+    // Remember the last tool picked, for the "last" starting tool
+    bool m_rememberLastTool{ false };
+    CaptureTool::Type m_lastPickedTool{ CaptureTool::NONE };
 };

@@ -57,6 +57,7 @@ private slots:
     void useJpgForClipboardChanged(bool checked);
     void setSaveAsFileExtension(const QString& extension);
     void setGeometryLocation(int index);
+    void setStartingTool(int index);
     void setSelGeoHideTime(int v);
     void setJpegQuality(int v);
     void setReverseArrow(bool checked);
@@ -105,6 +106,7 @@ private:
     void initUploadClientSecret();
     void initSaveLastRegion();
     void initShowSelectionGeometry();
+    void initStartingTool();
     void initJpegQuality();
     void initReverseArrow();
     void initDrawCircleCounterOutline();
@@ -162,6 +164,7 @@ private:
     QCheckBox* m_copyOnDoubleClick;
     QCheckBox* m_showSelectionGeometry;
     QComboBox* m_selectGeometryLocation;
+    QComboBox* m_startingTool;
     QSpinBox* m_xywhTimeout;
     QSpinBox* m_jpegQuality;
     QCheckBox* m_reverseArrow;

@@ -2,7 +2,9 @@
 // SPDX-FileCopyrightText: 2017-2019 Alejandro Sirgo Rica & Contributors
 
 #include "generalconf.h"
+#include "tools/toolfactory.h"
 #include "utils/confighandler.h"
+#include "widgets/capture/capturetoolbutton.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -15,6 +17,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSettings>
+#include <QSignalBlocker>
 #include <QSizePolicy>
 #include <QSpinBox>
 #include <QStandardPaths>
@@ -72,6 +75,7 @@ GeneralConf::GeneralConf(QWidget* parent)
 #endif
     initPredefinedColorPaletteLarge();
     initShowSelectionGeometry();
+    initStartingTool();
 
     m_layout->addStretch();
 
@@ -122,6 +126,12 @@ void GeneralConf::_updateComponents(bool allowEmptySavePath)
     m_showQuitPrompt->setChecked(config.showQuitPrompt());
     m_screenshotPathFixedCheck->setChecked(config.savePathFixed());
     m_undoLimit->setValue(config.undoLimit());
+    {
+        // Only show the setting: an unknown value stays as it is
+        QSignalBlocker blocker(m_startingTool);
+        int startingTool = m_startingTool->findData(config.startingTool());
+        m_startingTool->setCurrentIndex(startingTool < 0 ? 0 : startingTool);
+    }
 
     if (allowEmptySavePath || !config.savePath().isEmpty()) {
         m_savePath->setText(config.savePath());
@@ -841,6 +851,51 @@ void GeneralConf::initShowSelectionGeometry()
     vboxLayout->addStretch();
 }
 
+void GeneralConf::initStartingTool()
+{
+    auto* box = new QGroupBox(tr("Starting tool"));
+    box->setFlat(true);
+    m_layout->addWidget(box);
+
+    auto* vboxLayout = new QVBoxLayout();
+    box->setLayout(vboxLayout);
+    auto* startingToolLayout = new QHBoxLayout();
+    startingToolLayout->addWidget(
+      new QLabel(tr("Tool to switch on once an area is selected")));
+    m_startingTool = new QComboBox(this);
+
+    // Data: the value saved in the config, a tool type name for a tool
+    m_startingTool->addItem(tr("None"), QString());
+    m_startingTool->addItem(tr("Last used"), QStringLiteral("last"));
+    ToolFactory factory;
+    QColor bgColor = this->palette().color(QWidget::backgroundRole());
+    for (const CaptureTool::Type t :
+         CaptureToolButton::getIterableButtonTypes()) {
+        if (t == CaptureTool::TYPE_MOVESELECTION) {
+            continue;
+        }
+        CaptureTool* tool = factory.CreateTool(t);
+        if (tool != nullptr && tool->isSelectable()) {
+            m_startingTool->addItem(tool->icon(bgColor, false),
+                                    tool->name(),
+                                    QVariant::fromValue(t).toString());
+        }
+        delete tool;
+    }
+
+    int index = m_startingTool->findData(ConfigHandler().startingTool());
+    m_startingTool->setCurrentIndex(index < 0 ? 0 : index);
+
+    connect(
+      m_startingTool,
+      static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged),
+      this,
+      &GeneralConf::setStartingTool);
+
+    startingToolLayout->addWidget(m_startingTool);
+    vboxLayout->addLayout(startingToolLayout);
+}
+
 void GeneralConf::initJpegQuality()
 {
     auto* tobox = new QHBoxLayout();
@@ -914,6 +969,11 @@ void GeneralConf::setGeometryLocation(int index)
 {
     ConfigHandler().setValue("showSelectionGeometry",
                              m_selectGeometryLocation->itemData(index));
+}
+
+void GeneralConf::setStartingTool(int index)
+{
+    ConfigHandler().setStartingTool(m_startingTool->itemData(index).toString());
 }
 
 void GeneralConf::togglePathFixed()

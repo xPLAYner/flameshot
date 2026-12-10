@@ -9,17 +9,72 @@ them separately when the user says so.
 
 - **Pull requests only inside our copy**, into our `master`. Never open a pull request, issue or comment on the
   original without the user's go. `gh` points at our copy; pushing to `upstream` is disabled on purpose.
-- **GitHub builds it, not the laptop**: the Packaging(Windows) workflow runs on every pull request and every push
-  to `master` (about half an hour) and leaves an installer (.msi) and a portable zip as the run's artifact. The
-  Linux and macOS packaging and the docs deploy are switched off in our copy.
+- **GitHub builds it, not the laptop**: the Packaging(Windows) workflow runs on pull requests, on pushes to `master`
+  and `fix*` branches, and by hand (about 10 minutes), and leaves an installer (.msi) and a portable zip as the
+  run's two artifacts. It skips changes to only top-level `*.md` files, LICENSE or `docs/` (and translations, on pull
+  requests): such a merge leaves no `master` build to release. The Linux and macOS packaging and the docs deploy
+  are switched off in our copy.
 - **Trying a change** (instead of `/preview`): fetch the pull request's Windows build into the user's Windows
   Downloads folder and tell them what to try; they install it and report back. Nothing runs on the laptop unasked.
 - **Shipping** (`/finish-work` step 3): after the merge, wait for `master`'s Windows build, then make a release in
-  our copy tagged `v<original version>-mine.<n>` with the .msi and the zip attached. The user installs it over the
-  official one: same place, same settings and shortcuts.
-- **Small, separate changes in the original's style** (it checks formatting with clang-format), each feature on its
-  own branch and behind its own setting whose default keeps the original's behaviour, so each one can later go to
-  the original as a pull request of its own.
+  our copy tagged `v<original version>-mine.<n>` with the .msi and the zip attached, `<n>` read from that build's
+  artifact names. The user installs the .msi over the official one: same place, same settings and shortcuts (the
+  portable zip keeps its own settings file beside flameshot.exe).
+- **Small, separate changes in the original's style** (CI checks formatting with clang-format 11), each feature on
+  its own branch and behind its own setting whose default keeps the original's behaviour, so each one can later go
+  to the original as a pull request of its own. Translation (.ts) files are left alone: the original regenerates
+  them.
 - **Keeping up**: when the original releases a new version, merge it into `master` in a pull request of its own,
   rebuild, release.
 - Each commit is reviewed by a fresh agent before it is pushed (bugs first). The licence is GPL-3.0 and stays.
+
+## Our builds (never offered to the original)
+
+- **Labels.** Our builds show `<version>-mine.N` (About, `--version`, flameshot.exe's file details, download names);
+  Windows' installed apps shows only `<version>.N`. Pull request builds add `-pr<number>`; every other build that is
+  not a push to `master` (other branches, runs by hand, even on `master`) adds `-dev`. N is 1 + the highest n among
+  the tags `v<version>-mine.<n>`, so it restarts at 1 with each new original version. The Windows workflow's "Set
+  env" step works it out and passes CMake `FLAMESHOT_BUILD_SUFFIX` and `FLAMESHOT_BUILD_NUMBER`; with an empty suffix
+  the build is exactly the original's.
+- **Their names**: every packaging workflow reads the version with a grep for `set.*(.*FLAMESHOT_VERSION` in the
+  top-level CMakeLists.txt, so no other `set(` line there may mention `FLAMESHOT_VERSION` (the C++ define
+  `FLAMESHOT_VERSION_SUFFIX`, set in src/CMakeLists.txt, is fine). `APP_VERSION` is left alone: it keys the lock
+  that stops a second `flameshot gui`, and the update check's version comparisons.
+- **The installer replaces the official one.** Same name, vendor, folder and upgrade code as the original's (renaming
+  would move the Start-menu folder and shortcuts); the installed version's 4th field (N) is ignored by Windows'
+  upgrade logic, and same-version upgrades are allowed, so ours replaces the official build of the same version.
+  Ours is not signed ("unknown publisher").
+- **Going back to the official build**: once our settings file has a line the original does not know (such as
+  `startingTool`, written the first time that setting is changed, and kept even when set back), the official
+  build's first capture opens a dialog asking to remove it (one click), and until then it reads every setting as
+  its default.
+- **Install check**: the workflow's last job installs the official installer of the same version on GitHub's Windows
+  machine, then ours over it, and fails unless exactly one Flameshot is installed, at our version, and the settings
+  file (with its shortcuts) is unchanged. If it ever finds two, match the official's install scope
+  (`CPACK_WIX_INSTALL_SCOPE`), never loosen the check. If the original has no installer at the expected address
+  (`Flameshot-<version>-win64.msi` in its release `v<version>`), the job passes with only a warning and checks
+  nothing: after merging a new original version, look for that warning.
+- **The in-app update check stays on**: its notice of a new original version is the signal to merge that version
+  here (Keeping up), not to install the official one.
+
+## Our features
+
+Each behind its own setting, default as the original; why the original's team did not take it, and the decisions
+that shaped it.
+
+- **Starting tool** (General tab; setting `startingTool`: empty = none, `last`, or a drawing tool's type name such
+  as `TYPE_ARROW`). Turned down by the original in Nov 2025 (issue #4311: one key away already, and fewer settings
+  wanted).
+  - The tool switches on once the area is drawn, not at capture start: a tool makes the selection ignore the mouse,
+    so no area could be drawn. A fixed starting area (command line, saved last region) switches it on at once, so
+    that area can only be redrawn once the tool is switched off (Esc, or its button).
+  - At most once per capture: switching the tool off and redrawing the area does not bring it back. A tool picked
+    before the area exists wins. An area under 10 px either way (a shaky click) does not count: the tool waits for
+    the next area.
+  - "Last used" is kept in the cache folder (`tool.txt`, beside the saved region), not in the settings file, and is
+    written only while the setting is `last`; a cancelled capture counts.
+  - A plain string setting on purpose: a strict check would put the whole settings file into error and drop every
+    setting to its default. Unknown values, and tools that do not draw, count as none.
+  - Kept after review: tools hidden in the Interface tab still qualify, as their shortcuts do; Esc first switches
+    the tool off, a second closes; with copy-on-double-click, the double-click's first click draws with the tool.
+    While a tool is on, the area's edges cannot be dragged (the original's behaviour): the next wish.
