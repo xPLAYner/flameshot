@@ -154,7 +154,7 @@ static QMap<class QString, QSharedPointer<ValueHandler>>
 #if defined(Q_OS_WIN)
     // Show one capture window over all monitors, so that a selection can
     // cross from one monitor to another.
-    OPTION("captureAllMonitors"           ,Bool               ( false         )),
+    OPTION("captureAllMonitors"           ,Bool               ( true          )),
 #endif
 #if defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)
     // Bypass freedesktop portal and use Qt's native X11
