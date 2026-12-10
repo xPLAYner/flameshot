@@ -40,6 +40,13 @@
 #include <QShortcut>
 #include <QWindow>
 
+#if defined(Q_OS_WIN)
+#include <qt_windows.h>
+#ifndef WM_DPICHANGED
+#define WM_DPICHANGED 0x02E0
+#endif
+#endif
+
 #if !defined(DISABLE_UPDATE_CHECKER)
 #include "widgets/updatenotificationwidget.h"
 #endif
@@ -122,8 +129,17 @@ CaptureWidget::CaptureWidget(const CaptureRequest& req,
         } else {
             preSelectedMonitor = -1;
         }
-        m_context.screenshot =
-          grabber.grabEntireDesktop(ok, preSelectedMonitor);
+#if defined(Q_OS_WIN)
+        // One window over all monitors, unless a monitor was picked
+        if (preSelectedMonitor < 0 && m_config.captureAllMonitors() &&
+            QGuiApplication::screens().size() > 1) {
+            grabAllMonitors(grabber);
+        }
+#endif
+        if (!m_spanAllMonitors) {
+            m_context.screenshot =
+              grabber.grabEntireDesktop(ok, preSelectedMonitor);
+        }
         if (!ok) {
             // Error already logged in ScreenGrabber
             this->close();
@@ -162,6 +178,16 @@ CaptureWidget::CaptureWidget(const CaptureRequest& req,
                                pixmap().height() / pixmap().devicePixelRatio());
         }
         resize(windowSize);
+
+        if (m_spanAllMonitors) {
+            // Start on the monitor under the cursor only, so that the native
+            // window is created there with that monitor's scaling.
+            // setVisible() then stretches it over all monitors before it is
+            // shown.
+            selectedScreen = m_selectedScreen;
+            move(selectedScreen->geometry().topLeft());
+            resize(selectedScreen->geometry().size());
+        }
 
         if (selectedScreen != nullptr && windowHandle()) {
             windowHandle()->setScreen(selectedScreen);
@@ -206,7 +232,9 @@ CaptureWidget::CaptureWidget(const CaptureRequest& req,
     }
 
     QVector<QRect> areas;
-    if (m_context.fullscreen) {
+    if (m_spanAllMonitors) {
+        areas = m_monitorAreas;
+    } else if (m_context.fullscreen) {
         // Always display on a single screen, normalized to (0, 0)
         QScreen* screenForAreas = selectedScreen;
         if (!screenForAreas) {
@@ -290,6 +318,9 @@ CaptureWidget::CaptureWidget(const CaptureRequest& req,
     // In fullscreen mode, use the normalized area; otherwise use widget rect
     QRect overlayArea =
       m_context.fullscreen && !areas.isEmpty() ? areas.first() : rect();
+    if (m_spanAllMonitors) {
+        overlayArea = m_homeArea;
+    }
     OverlayMessage::init(this, overlayArea);
 
     if (m_config.showHelp()) {
@@ -330,7 +361,7 @@ CaptureWidget::~CaptureWidget()
         lastRegion.setRight(lastRegion.right() * scale);
         setLastRegion(lastRegion);
         QRect geometry(m_context.selection);
-        geometry.setTopLeft(geometry.topLeft() + m_context.widgetOffset);
+        geometry.moveTopLeft(geometry.topLeft() + m_context.widgetOffset);
         Flameshot::instance()->exportCapture(
           pixmap(), geometry, m_context.request);
     } else {
@@ -444,6 +475,7 @@ void CaptureWidget::handleButtonRightClick(CaptureToolButton* b)
     }
     if (!m_panel->isVisible()) {
         m_panel->show();
+        placePanel();
     }
 }
 
@@ -589,6 +621,11 @@ void CaptureWidget::initQuitPrompt()
     QRect position = m_quitPrompt->frameGeometry();
     QScreen* currentScreen = QGuiAppCurrentScreen().currentScreen();
     position.moveCenter(currentScreen->availableGeometry().center());
+    if (m_spanAllMonitors) {
+        // The prompt is a child of this window: centre it on the monitor where
+        // the capture started, in this window's coordinates
+        position.moveCenter(m_homeArea.center());
+    }
     m_quitPrompt->move(position.topLeft());
     m_quitPrompt->hide();
 
@@ -1083,6 +1120,7 @@ void CaptureWidget::mouseReleaseEvent(QMouseEvent* e)
         if (!m_context.color.isValid()) {
             m_context.color = ConfigHandler().drawColor();
             m_panel->show();
+            placePanel();
         }
     } else if (m_mouseIsClicked) {
         if (m_activeTool) {
@@ -1217,17 +1255,28 @@ void CaptureWidget::wheelEvent(QWheelEvent* e)
 void CaptureWidget::resizeEvent(QResizeEvent* e)
 {
     QWidget::resizeEvent(e);
-    m_context.widgetOffset = mapToGlobal(QPoint(0, 0));
+    m_context.widgetOffset = widgetOffset();
     if (!m_context.fullscreen) {
         m_panel->setFixedHeight(height());
         m_buttonHandler->updateScreenRegions(rect());
+    }
+    if (m_spanAllMonitors) {
+        // The window has been stretched over all monitors: bring what was
+        // sized or clipped to its first size up to date
+        if (m_magnifier) {
+            m_magnifier->setFixedSize(size());
+        }
+        if (m_selection && m_selection->isVisible()) {
+            m_context.selection =
+              extendedRect(m_selection->geometry().intersected(rect()));
+        }
     }
 }
 
 void CaptureWidget::moveEvent(QMoveEvent* e)
 {
     QWidget::moveEvent(e);
-    m_context.widgetOffset = mapToGlobal(QPoint(0, 0));
+    m_context.widgetOffset = widgetOffset();
 #if defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)
     // If a compositor moved the window to the wrong screen, move it back
     if (m_context.fullscreen && m_selectedScreen &&
@@ -1240,10 +1289,147 @@ void CaptureWidget::moveEvent(QMoveEvent* e)
 void CaptureWidget::changeEvent(QEvent* e)
 {
     if (e->type() == QEvent::ActivationChange) {
-        QPoint bottomRight = rect().bottomRight();
+        QPoint bottomRight = homeArea().bottomRight();
         // Update the message in the bottom right corner. A rough estimate is
         // used for the update rect
         update(QRect(bottomRight - QPoint(1000, 200), bottomRight));
+    }
+}
+
+#if defined(Q_OS_WIN)
+// Grab all monitors in one picture for a window spanning them all. Leaves
+// m_spanAllMonitors false if that is not possible, for the one-monitor path.
+void CaptureWidget::grabAllMonitors(ScreenGrabber& grabber)
+{
+    bool ok = false;
+    QPixmap screenshot = grabber.grabAllMonitors(ok);
+    QScreen* homeScreen = QGuiAppCurrentScreen().currentScreen();
+    const int homeIndex = QGuiApplication::screens().indexOf(homeScreen);
+    const QList<QRect> nativeRects = grabber.monitorNativeRects();
+    if (!ok || homeIndex < 0 || homeIndex >= nativeRects.size()) {
+        return;
+    }
+
+    // The whole window uses the scaling of the monitor where the capture
+    // starts, and one picture pixel is one screen pixel
+    const qreal scale = homeScreen->devicePixelRatio();
+    screenshot.setDevicePixelRatio(scale);
+    m_context.screenshot = screenshot;
+    m_selectedScreen = homeScreen;
+    m_allMonitorsNativeRect = grabber.allMonitorsNativeRect();
+
+    // Each monitor's area in widget coordinates. Round the edges, not the
+    // sizes, so that neighbouring monitors stay neighbours.
+    const QPoint origin = m_allMonitorsNativeRect.topLeft();
+    m_monitorAreas.clear();
+    for (const QRect& nativeRect : nativeRects) {
+        const QRect r = nativeRect.translated(-origin);
+        const int left = qRound(r.left() / scale);
+        const int top = qRound(r.top() / scale);
+        const int right = qRound((r.left() + r.width()) / scale);
+        const int bottom = qRound((r.top() + r.height()) / scale);
+        m_monitorAreas.append(QRect(left, top, right - left, bottom - top));
+    }
+    m_homeArea = m_monitorAreas[homeIndex];
+    m_spanAllMonitors = true;
+}
+
+void CaptureWidget::setVisible(bool visible)
+{
+    if (visible && m_spanAllMonitors && !isVisible()) {
+        // Stretch the window while it is still hidden, so that it appears over
+        // all monitors at once, and give the widget the geometry Qt now has
+        // for the native window, or showing it would shrink the window back
+        placeOverAllMonitors();
+        setGeometry(windowHandle()->geometry());
+    }
+    QWidget::setVisible(visible);
+    if (visible && m_spanAllMonitors) {
+        spanAllMonitors();
+    }
+}
+
+// Stretch the native window over all monitors. Qt's move() and resize() cannot
+// do it reliably: with different scaling per monitor, Qt's coordinates of the
+// monitors do not line up. So the native window is placed in native pixels,
+// and it keeps the scaling it was created with (see nativeEvent()).
+void CaptureWidget::placeOverAllMonitors()
+{
+    const QRect& r = m_allMonitorsNativeRect;
+    SetWindowPos(reinterpret_cast<HWND>(winId()),
+                 nullptr,
+                 r.x(),
+                 r.y(),
+                 r.width(),
+                 r.height(),
+                 SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
+// Once shown: stretch the window again in case showing it moved it, and check
+// that it covers the monitors
+void CaptureWidget::spanAllMonitors()
+{
+    placeOverAllMonitors();
+
+    // Should never show: it would mean the window does not cover the
+    // monitors one to one
+    const QRect& r = m_allMonitorsNativeRect;
+    const qreal scale = m_context.screenshot.devicePixelRatio();
+    const QSize expected = (QSizeF(r.size()) / scale).toSize();
+    const QSize actual = windowHandle() ? windowHandle()->size() : QSize();
+    if (qAbs(actual.width() - expected.width()) > 1 ||
+        qAbs(actual.height() - expected.height()) > 1) {
+        AbstractLogger::warning()
+          << tr("Capture window over all monitors is %1x%2, expected %3x%4")
+               .arg(actual.width())
+               .arg(actual.height())
+               .arg(expected.width())
+               .arg(expected.height());
+    }
+}
+
+bool CaptureWidget::nativeEvent(const QByteArray& eventType,
+                                void* message,
+                                qintptr* result)
+{
+    // When Windows decides that the window over all monitors belongs to a
+    // monitor with other scaling, keep the scaling it was created with:
+    // neither Windows' suggested size nor Qt's rescaling may apply, or the
+    // window would no longer cover the monitors one to one.
+    if (m_spanAllMonitors && eventType == "windows_generic_MSG" &&
+        static_cast<MSG*>(message)->message == WM_DPICHANGED) {
+        *result = 0;
+        return true;
+    }
+    return QWidget::nativeEvent(eventType, message, result);
+}
+#endif
+
+// Where messages and panels go: the monitor where the capture started when the
+// window spans all monitors, else the whole window
+QRect CaptureWidget::homeArea() const
+{
+    return m_spanAllMonitors ? m_homeArea : rect();
+}
+
+// Global position of the picture's top left pixel
+QPoint CaptureWidget::widgetOffset() const
+{
+    if (m_spanAllMonitors) {
+        // In native pixels, as for one monitor, where Qt keeps a monitor's
+        // top left corner in native pixels
+        return m_allMonitorsNativeRect.topLeft();
+    }
+    return mapToGlobal(QPoint(0, 0));
+}
+
+// The side panel moves itself to the window's top left corner each time it is
+// shown: over all monitors, bring it back to the monitor where the capture
+// started
+void CaptureWidget::placePanel()
+{
+    if (m_spanAllMonitors) {
+        m_panel->move(m_homeArea.topLeft());
     }
 }
 
@@ -1264,7 +1450,7 @@ void CaptureWidget::initPanel()
     // Use widget-local coordinates (rect()) for all child widgets
     // Child widgets use parent-relative coordinate system, not global screen
     // coords
-    QRect panelRect = rect();
+    QRect panelRect = homeArea();
 
     if (ConfigHandler().showSidePanelButton()) {
         auto* panelToggleButton =
@@ -1338,8 +1524,10 @@ void CaptureWidget::initPanel()
             &SidePanelWidget::togglePanel,
             m_panel,
             &UtilityPanel::toggle);
-    connect(
-      m_sidePanel, &SidePanelWidget::showPanel, m_panel, &UtilityPanel::show);
+    connect(m_sidePanel, &SidePanelWidget::showPanel, this, [this]() {
+        m_panel->show();
+        placePanel();
+    });
     connect(
       m_sidePanel, &SidePanelWidget::hidePanel, m_panel, &UtilityPanel::hide);
     connect(m_sidePanel,
@@ -1384,7 +1572,14 @@ void CaptureWidget::showAppUpdateNotification(const QString& appLatestVersion,
     int ax = helpRect.left() +
              ((helpRect.width() - m_updateNotificationWidget->width()) / 2);
 #endif
-    m_updateNotificationWidget->move(ax, 0);
+    int ay = 0;
+    if (m_spanAllMonitors) {
+        // Top center of the monitor where the capture started
+        ax = m_homeArea.left() +
+             (m_homeArea.width() - m_updateNotificationWidget->width()) / 2;
+        ay = m_homeArea.top();
+    }
+    m_updateNotificationWidget->move(ax, ay);
     makeChild(m_updateNotificationWidget);
     m_updateNotificationWidget->show();
 }
@@ -2024,6 +2219,7 @@ QList<QShortcut*> CaptureWidget::newShortcut(const QKeySequence& key,
 void CaptureWidget::togglePanel()
 {
     m_panel->toggle();
+    placePanel();
 }
 
 void CaptureWidget::childEnter()
@@ -2128,9 +2324,10 @@ void CaptureWidget::drawErrorMessage(const QString& msg, QPainter* painter)
 {
     auto textRect = painter->fontMetrics().boundingRect(msg);
     int w = textRect.width(), h = textRect.height();
-    textRect = {
-        size().width() - w - 10, size().height() - h - 5, w + 100, h + 100
-    };
+    const QRect area = homeArea();
+    const int x = area.left() + area.width() - w - 10;
+    const int y = area.top() + area.height() - h - 5;
+    textRect = { x, y, w + 100, h + 100 };
     QScreen* currentScreen = QGuiAppCurrentScreen().currentScreen();
 
     if (!textRect.contains(QCursor::pos(currentScreen))) {

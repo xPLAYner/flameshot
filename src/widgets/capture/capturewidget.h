@@ -37,6 +37,7 @@ class QNetworkReply;
 class ColorPicker;
 class NotifierBox;
 class HoverEventFilter;
+class ScreenGrabber;
 #if !defined(DISABLE_UPDATE_CHECKER)
 class UpdateNotificationWidget;
 #endif
@@ -58,6 +59,9 @@ public:
 #if !defined(DISABLE_UPDATE_CHECKER)
     void showAppUpdateNotification(const QString& appLatestVersion,
                                    const QString& appLatestUrl);
+#endif
+#if defined(Q_OS_WIN)
+    void setVisible(bool visible) override;
 #endif
 
 public slots:
@@ -111,6 +115,11 @@ protected:
     void moveEvent(QMoveEvent* moveEvent) override;
     void changeEvent(QEvent* changeEvent) override;
     void closeEvent(QCloseEvent* event) override;
+#if defined(Q_OS_WIN)
+    bool nativeEvent(const QByteArray& eventType,
+                     void* message,
+                     qintptr* result) override;
+#endif
 
 private:
     void pushObjectsStateToUndoStack();
@@ -159,12 +168,30 @@ private:
 
     QPoint snapToGrid(const QPoint& point) const;
 
+#if defined(Q_OS_WIN)
+    void grabAllMonitors(ScreenGrabber& grabber);
+    void placeOverAllMonitors();
+    void spanAllMonitors();
+#endif
+    QRect homeArea() const;
+    QPoint widgetOffset() const;
+    void placePanel();
+
     ////////////////////////////////////////
     // Class members
 
     // Context information
     CaptureContext m_context;
     QScreen* m_selectedScreen = nullptr;
+
+    // One window over all monitors (Windows, captureAllMonitors setting)
+    bool m_spanAllMonitors = false;
+    // Native rect of all monitors together, where the window then sits
+    QRect m_allMonitorsNativeRect;
+    // Each monitor's area, in widget coordinates
+    QVector<QRect> m_monitorAreas;
+    // Area of the monitor where the capture started, in widget coordinates
+    QRect m_homeArea;
 
     // Main ui color
     QColor m_uiColor;
