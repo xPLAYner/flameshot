@@ -60,6 +60,9 @@ GeneralConf::GeneralConf(QWidget* parent)
 #if !defined(Q_OS_MACOS)
     initCaptureActiveMonitor();
 #endif
+#if defined(Q_OS_WIN)
+    initCaptureAllMonitors();
+#endif
 #if defined(Q_OS_MACOS)
     initUseNativeFullscreen();
 #endif
@@ -141,6 +144,10 @@ void GeneralConf::_updateComponents(bool allowEmptySavePath)
 
 #if !defined(Q_OS_MACOS)
     m_captureActiveMonitor->setChecked(config.captureActiveMonitor());
+#endif
+#if defined(Q_OS_WIN)
+    m_captureAllMonitors->setChecked(config.captureAllMonitors());
+    m_captureActiveMonitor->setEnabled(!config.captureAllMonitors());
 #endif
 #if defined(Q_OS_MACOS)
     m_useNativeFullscreen->setChecked(config.useNativeFullscreen());
@@ -1022,6 +1029,35 @@ void GeneralConf::initCaptureActiveMonitor()
 void GeneralConf::captureActiveMonitorChanged(bool checked)
 {
     ConfigHandler().setCaptureActiveMonitor(checked);
+}
+#endif
+
+#if defined(Q_OS_WIN)
+void GeneralConf::initCaptureAllMonitors()
+{
+    m_captureAllMonitors = new QCheckBox(
+      tr("Capture all monitors at once (one selection can cross monitors)"),
+      this);
+    m_captureAllMonitors->setToolTip(
+      tr("Show one capture window over all monitors, so that a selection can "
+         "cross from one monitor to another. Applies to the normal capture "
+         "(tray icon, shortcut, 'flameshot gui'); the tray menu's 'Select "
+         "Screen' and the launcher work as before. With different scaling per "
+         "monitor, the toolbar keeps the size of the monitor where the "
+         "capture starts."));
+    m_scrollAreaLayout->addWidget(m_captureAllMonitors);
+
+    connect(m_captureAllMonitors,
+            &QCheckBox::clicked,
+            this,
+            &GeneralConf::captureAllMonitorsChanged);
+}
+
+void GeneralConf::captureAllMonitorsChanged(bool checked)
+{
+    ConfigHandler().setCaptureAllMonitors(checked);
+    // Capturing all monitors makes "Capture active monitor" irrelevant
+    m_captureActiveMonitor->setEnabled(!checked);
 }
 #endif
 
