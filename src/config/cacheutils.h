@@ -9,3 +9,5 @@ class QRect;
 QString getCachePath();
 QRect getLastRegion();
 void setLastRegion(QRect const& newRegion);
+QString getLastTool();
+void setLastTool(QString const& toolName);

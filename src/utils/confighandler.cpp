@@ -106,6 +106,8 @@ static QMap<class QString, QSharedPointer<ValueHandler>>
     OPTION("saveLastRegion"              ,Bool               ( false         )),
     OPTION("uploadHistoryMax"            ,LowerBoundedInt    ( 0, 25         )),
     OPTION("undoLimit"                   ,BoundedInt         ( 0, 999, 100   )),
+    // "" = none, "last" = last used, or a tool type name, e.g. TYPE_ARROW
+    OPTION("startingTool"                ,String             ( ""            )),
     // Interface tab
     OPTION("uiLanguage"                  ,String             ( "auto"        )),
     OPTION("uiColor"                     ,Color              ( {116, 0, 150} )),

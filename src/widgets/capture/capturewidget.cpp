@@ -33,6 +33,7 @@
 #include <QDateTime>
 #include <QFontMetrics>
 #include <QMessageBox>
+#include <QMetaEnum>
 #include <QPaintEvent>
 #include <QPainter>
 #include <QScreen>
@@ -299,6 +300,9 @@ CaptureWidget::CaptureWidget(const CaptureRequest& req,
     initQuitPrompt();
 
     updateCursor();
+
+    // An initial selection settles before the panel exists
+    applyStartingTool();
 }
 
 CaptureWidget::~CaptureWidget()
@@ -314,6 +318,9 @@ CaptureWidget::~CaptureWidget()
         }
     }
 #endif
+    if (m_rememberLastTool && m_lastPickedTool != CaptureTool::NONE) {
+        setLastTool(QVariant::fromValue(m_lastPickedTool).toString());
+    }
     if (m_captureDone) {
         auto lastRegion = m_selection->geometry();
         const qreal scale = m_context.screenshot.devicePixelRatio();
@@ -353,6 +360,17 @@ void CaptureWidget::initButtons()
     }
     QVector<CaptureToolButton*> vectorButtons;
 
+    // The tool to switch on once an area is selected: a tool type name, or
+    // "last" for the last one picked in a previous capture
+    QString startingTool = m_config.startingTool();
+    m_rememberLastTool = startingTool == QLatin1String("last");
+    if (m_rememberLastTool) {
+        startingTool = getLastTool();
+    }
+    // Unknown names give -1, which matches no button
+    int startingToolType = QMetaEnum::fromType<CaptureTool::Type>().keyToValue(
+      startingTool.toLatin1().constData());
+
     // Add all buttons but hide those that were disabled in the Interface config
     // This will allow keyboard shortcuts for those buttons to work
     for (CaptureTool::Type t : allButtonTypes) {
@@ -385,6 +403,10 @@ void CaptureWidget::initButtons()
         }
 
         m_tools[t] = b->tool();
+        if (t == startingToolType && t != CaptureTool::TYPE_MOVESELECTION &&
+            b->tool()->isSelectable()) {
+            m_startingToolButton = b;
+        }
 
         connect(b->tool(),
                 &CaptureTool::requestAction,
@@ -431,6 +453,28 @@ void CaptureWidget::handleButtonLeftClick(CaptureToolButton* b)
         return;
     }
     setState(b);
+}
+
+// Switch the starting tool on, once, when the first area is selected. Not
+// earlier: with a tool on, the mouse draws instead of selecting the area.
+void CaptureWidget::applyStartingTool()
+{
+    if (m_startingToolApplied || m_startingToolButton.isNull() ||
+        m_panel == nullptr || m_captureDone ||
+        !m_selection->isVisibleTo(this)) {
+        return;
+    }
+    // Nor on the tiny area a shaky click makes: it is redrawn by dragging
+    const int minSide = 10;
+    if (m_selection->geometry().width() < minSide ||
+        m_selection->geometry().height() < minSide) {
+        return;
+    }
+    m_startingToolApplied = true;
+    // A tool picked before the area was selected wins
+    if (m_activeButton.isNull()) {
+        setState(m_startingToolButton);
+    }
 }
 
 void CaptureWidget::xywhTick()
@@ -1371,6 +1415,7 @@ void CaptureWidget::initSelection()
             }
             m_buttonHandler->updatePosition(m_selection->geometry());
             m_buttonHandler->show();
+            applyStartingTool();
         } else {
             m_buttonHandler->hide();
         }
@@ -1425,6 +1470,9 @@ void CaptureWidget::setState(CaptureToolButton* b)
             }
             m_activeButton = b;
             m_activeButton->setColor(m_contrastUiColor);
+            if (b->tool()->type() != CaptureTool::TYPE_MOVESELECTION) {
+                m_lastPickedTool = b->tool()->type();
+            }
             m_panel->setActiveLayer(-1);
             m_panel->setToolWidget(b->tool()->configurationWidget());
         } else if (m_activeButton) {

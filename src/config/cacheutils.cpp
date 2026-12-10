@@ -47,3 +47,21 @@ QRect getLastRegion()
 
     return lastRegion;
 }
+
+void setLastTool(QString const& toolName)
+{
+    QFile file(getCachePath() + "/tool.txt");
+    if (file.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        file.write(toolName.toUtf8());
+        file.close();
+    }
+}
+
+QString getLastTool()
+{
+    QFile file(getCachePath() + "/tool.txt");
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        return {};
+    }
+    return QString::fromUtf8(file.readAll()).trimmed();
+}
