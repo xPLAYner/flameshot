@@ -36,6 +36,17 @@ public:
     int getSelectedMonitor() const { return m_selectedMonitor; }
     QScreen* getSelectedScreen() const;
     QPixmap selectMonitorAndCrop(const QPixmap& fullScreenshot, bool& ok);
+#if defined(Q_OS_WIN)
+    // One picture of all monitors in native pixels (device pixel ratio 1),
+    // each monitor drawn at its true place and uncovered parts black.
+    // ok is false if the monitors' places cannot be trusted.
+    QPixmap grabAllMonitors(bool& ok);
+    // Native rect of the last grabAllMonitors() picture
+    QRect allMonitorsNativeRect() const { return m_allMonitorsNativeRect; }
+    // Native rect of each monitor in the last grabAllMonitors() picture, in
+    // the order of QGuiApplication::screens()
+    QList<QRect> monitorNativeRects() const { return m_monitorNativeRects; }
+#endif
 
 protected:
     bool eventFilter(QObject* obj, QEvent* event) override;
@@ -62,4 +73,8 @@ private:
     QEventLoop* m_monitorSelectionLoop;
     bool m_userCancelled;
     static bool m_monitorSelectionActive;
+#if defined(Q_OS_WIN)
+    QRect m_allMonitorsNativeRect;
+    QList<QRect> m_monitorNativeRects;
+#endif
 };
