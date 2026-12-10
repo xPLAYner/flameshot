@@ -27,6 +27,10 @@ jobs:
   windows-pack:
     name: VS 2022 ${{ matrix.config.arch }}-${{ matrix.type }}
     runs-on: windows-2022
+    outputs:
+      version: ${{ steps.set-env.outputs.version }}
+      label: ${{ steps.set-env.outputs.label }}
+      build_number: ${{ steps.set-env.outputs.build_number }}
     env:
       VCINSTALLDIR: C:/Program Files/Microsoft Visual Studio/2022/Enterprise/VC
       # 2025.02.14
@@ -67,6 +71,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         uses: actions/checkout@v6
         with:
+          fetch-depth: 0
           ref: ${{ github.sha }}
 
       - name: Fix Python path
@@ -75,7 +80,11 @@ jobs:
           Remove-Item "$env:LOCALAPPDATA\Microsoft\WindowsApps\python*.exe" -Force -ErrorAction SilentlyContinue
 
       - name: Set env & Print flameshot version
+        id: set-env
         shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           last_committed_tag=$(git tag -l --sort=-v:refname | head -1)
           git_revno=$(git rev-list $(git describe --tags --abbrev=0)..HEAD --count)
@@ -87,9 +96,31 @@ jobs:
           echo "================================"
           # This will allow to build pre-preleases without git tag
           # echo "VERSION=${last_committed_tag:1}" >> $GITHUB_ENV
-          echo "VERSION=$(cat CMakeLists.txt |grep 'set.*(.*FLAMESHOT_VERSION' | sed 's/[^0-9.]*//' |sed 's/)//g')" >> $GITHUB_ENV
+          # tr: the checkout on Windows has CRLF line endings
+          version=$(cat CMakeLists.txt |grep 'set.*(.*FLAMESHOT_VERSION' | sed 's/[^0-9.]*//' |sed 's/)//g' | tr -d '\r')
+          if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Could not read the version from CMakeLists.txt: '${version}'"
+            exit 1
+          fi
+          echo "VERSION=${version}" >> $GITHUB_ENV
           echo "VER_INFO=${ver_info}" >> $GITHUB_ENV
           echo "GIT_HASH=${git_hash}" >> $GITHUB_ENV
+          # Our own builds: mine.N, N = 1 + the highest n of the tags v<version>-mine.<n> (our releases)
+          last_mine=$(git tag -l "v${version}-mine.*" | sed -n "s/^v${version//./\\.}-mine\.\([0-9][0-9]*\)$/\1/p" | awk '$1 + 0 > m { m = $1 + 0 } END { print m + 0 }')
+          build_number=$(( last_mine + 1 ))
+          if [[ $EVENT == push && $GITHUB_REF == refs/heads/master ]]; then
+            label=mine.${build_number}
+          elif [[ $EVENT == pull_request ]]; then
+            label=mine.${build_number}-pr${PR_NUMBER}
+          else
+            label=mine.${build_number}-dev
+          fi
+          echo "Our build: ${version}-${label}"
+          echo "LABEL=${label}" >> $GITHUB_ENV
+          echo "BUILD_NUMBER=${build_number}" >> $GITHUB_ENV
+          echo "version=${version}" >> $GITHUB_OUTPUT
+          echo "label=${label}" >> $GITHUB_OUTPUT
+          echo "build_number=${build_number}" >> $GITHUB_OUTPUT
 
       - name: Restore from cache and run vcpkg
         uses: lukka/run-vcpkg@v11
@@ -119,6 +150,8 @@ jobs:
           -DCMAKE_TOOLCHAIN_FILE="${{ github.workspace }}\vcpkg\scripts\buildsystems\vcpkg.cmake"  `
           -DENABLE_OPENSSL=ON `
           -DCMAKE_BUILD_TYPE=Release  `
+          "-DFLAMESHOT_BUILD_SUFFIX=-$env:LABEL" `
+          "-DFLAMESHOT_BUILD_NUMBER=$env:BUILD_NUMBER" `
           -DUSE_PORTABLE_CONFIG=${{ contains(matrix.type, 'portable') }}
 
       - name: Compile
@@ -154,44 +187,160 @@ jobs:
         if:  matrix.type == 'installer'
         shell: pwsh
         run: |
-          Move-Item -Path $env:GITHUB_WORKSPACE/build/Package/Flameshot-*-${{ matrix.config.pak_arch }}.msi -Destination $env:GITHUB_WORKSPACE/build/Package/installer/Flameshot-${{ env.VERSION }}-${{ matrix.config.pak_arch }}.msi
+          Move-Item -Path $env:GITHUB_WORKSPACE/build/Package/Flameshot-*-${{ matrix.config.pak_arch }}.msi -Destination $env:GITHUB_WORKSPACE/build/Package/installer/Flameshot-${{ env.VERSION }}-${{ env.LABEL }}-${{ matrix.config.pak_arch }}.msi
 
       - name: Package Prepare (portable)
         if:  matrix.type == 'portable'
         shell: pwsh
         run: |
-          Move-Item -Path $env:GITHUB_WORKSPACE/build/Package/flameshot-*-${{ matrix.config.pak_arch }}.zip -Destination $env:GITHUB_WORKSPACE/build/Package/portable/flameshot-${{ env.VERSION }}-${{ matrix.config.pak_arch }}.zip
+          Move-Item -Path $env:GITHUB_WORKSPACE/build/Package/flameshot-*-${{ matrix.config.pak_arch }}.zip -Destination $env:GITHUB_WORKSPACE/build/Package/portable/flameshot-${{ env.VERSION }}-${{ env.LABEL }}-${{ matrix.config.pak_arch }}.zip
 
       - name: SHA256Sum of Windows installer
         if:  matrix.type == 'installer'
         shell: bash
         run: |
-          sha256sum $GITHUB_WORKSPACE/build/Package/installer/Flameshot-${{ env.VERSION }}-${{ matrix.config.pak_arch }}.msi
-          sha256sum $GITHUB_WORKSPACE/build/Package/installer/Flameshot-${{ env.VERSION }}-${{ matrix.config.pak_arch }}.msi > $GITHUB_WORKSPACE/build/Package/installer/Flameshot-${{ env.VERSION }}-${{ matrix.config.pak_arch }}.msi.sha256sum
+          sha256sum $GITHUB_WORKSPACE/build/Package/installer/Flameshot-${{ env.VERSION }}-${{ env.LABEL }}-${{ matrix.config.pak_arch }}.msi
+          sha256sum $GITHUB_WORKSPACE/build/Package/installer/Flameshot-${{ env.VERSION }}-${{ env.LABEL }}-${{ matrix.config.pak_arch }}.msi > $GITHUB_WORKSPACE/build/Package/installer/Flameshot-${{ env.VERSION }}-${{ env.LABEL }}-${{ matrix.config.pak_arch }}.msi.sha256sum
 
       - name: SHA256Sum of Windows portable
         if:  matrix.type == 'portable'
         shell: bash
         run: |
-          sha256sum $GITHUB_WORKSPACE/build/Package/portable/flameshot-${{ env.VERSION }}-${{ matrix.config.pak_arch }}.zip
-          sha256sum $GITHUB_WORKSPACE/build/Package/portable/flameshot-${{ env.VERSION }}-${{ matrix.config.pak_arch }}.zip > $GITHUB_WORKSPACE/build/Package/portable/flameshot-${{ env.VERSION }}-${{ matrix.config.pak_arch }}.zip.sha256sum
+          sha256sum $GITHUB_WORKSPACE/build/Package/portable/flameshot-${{ env.VERSION }}-${{ env.LABEL }}-${{ matrix.config.pak_arch }}.zip
+          sha256sum $GITHUB_WORKSPACE/build/Package/portable/flameshot-${{ env.VERSION }}-${{ env.LABEL }}-${{ matrix.config.pak_arch }}.zip > $GITHUB_WORKSPACE/build/Package/portable/flameshot-${{ env.VERSION }}-${{ env.LABEL }}-${{ matrix.config.pak_arch }}.zip.sha256sum
 
       - name: Artifact Upload
         if:  matrix.type == 'installer'
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ env.PRODUCT }}-${{ env.VER_INFO }}-artifact-win-${{ matrix.config.arch }}-${{ matrix.type }}
+          name: ${{ env.PRODUCT }}-v${{ env.VERSION }}-${{ env.LABEL }}-win-${{ matrix.config.arch }}-${{ matrix.type }}
           path: |
-            ${{ github.workspace }}/build/Package/installer/Flameshot-${{ env.VERSION }}-${{ matrix.config.pak_arch }}.msi
-            ${{ github.workspace }}/build/Package/installer/Flameshot-${{ env.VERSION }}-${{ matrix.config.pak_arch }}.msi.sha256sum
+            ${{ github.workspace }}/build/Package/installer/Flameshot-${{ env.VERSION }}-${{ env.LABEL }}-${{ matrix.config.pak_arch }}.msi
+            ${{ github.workspace }}/build/Package/installer/Flameshot-${{ env.VERSION }}-${{ env.LABEL }}-${{ matrix.config.pak_arch }}.msi.sha256sum
           overwrite: true
 
       - name: Artifact Upload
         if:  matrix.type == 'portable'
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ env.PRODUCT }}-${{ env.VER_INFO }}-artifact-win-${{ matrix.config.arch }}-${{ matrix.type }}
+          name: ${{ env.PRODUCT }}-v${{ env.VERSION }}-${{ env.LABEL }}-win-${{ matrix.config.arch }}-${{ matrix.type }}
           path: |
-            ${{ github.workspace }}/build/Package/portable/flameshot-${{ env.VERSION }}-${{ matrix.config.pak_arch }}.zip
-            ${{ github.workspace }}/build/Package/portable/flameshot-${{ env.VERSION }}-${{ matrix.config.pak_arch }}.zip.sha256sum
+            ${{ github.workspace }}/build/Package/portable/flameshot-${{ env.VERSION }}-${{ env.LABEL }}-${{ matrix.config.pak_arch }}.zip
+            ${{ github.workspace }}/build/Package/portable/flameshot-${{ env.VERSION }}-${{ env.LABEL }}-${{ matrix.config.pak_arch }}.zip.sha256sum
+          overwrite: true
+
+  # Our copy: install the original's release of this version, then ours over it, as the user does. Exactly one
+  # Flameshot must be left, ours, and the user's settings file (their shortcuts) must be untouched.
+  install-check:
+    name: Install check (ours over the official)
+    needs: windows-pack
+    runs-on: windows-2022
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ needs.windows-pack.outputs.version }}
+      LABEL: ${{ needs.windows-pack.outputs.label }}
+      BUILD_NUMBER: ${{ needs.windows-pack.outputs.build_number }}
+    steps:
+      - name: Download our installer
+        uses: actions/download-artifact@v8
+        with:
+          # This attempt's own, by name: a re-run after a release has a newer label
+          name: ${{ env.PRODUCT }}-v${{ env.VERSION }}-${{ env.LABEL }}-win-x64-installer
+          path: ours
+
+      - name: Install the official, then ours
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $logs = "$env:RUNNER_TEMP\msi-logs"
+          New-Item -ItemType Directory -Force -Path $logs | Out-Null
+
+          $version = $env:VERSION
+          $expected = "$version.$env:BUILD_NUMBER"
+          $ours = @(Get-ChildItem ours -Filter "Flameshot-$version-$env:LABEL-win64.msi")
+          if ($ours.Count -ne 1) { throw "Expected one installer of ours, found $($ours.Count)" }
+
+          $official = "$env:RUNNER_TEMP\official.msi"
+          $url = "https://github.com/flameshot-org/flameshot/releases/download/v$version/Flameshot-$version-win64.msi"
+          try {
+            Invoke-WebRequest -Uri $url -OutFile $official -MaximumRetryCount 3 -RetryIntervalSec 5
+          } catch {
+            if ($_.Exception.Response.StatusCode -eq 404) {
+              "::warning::The original has no installer for $version yet ($url), so the install check was skipped"
+              exit 0
+            }
+            throw
+          }
+          "Official installer: $((Get-FileHash $official).Hash)"
+
+          function Install-Msi([string] $msi, [string] $log) {
+            foreach ($try in 1..3) {
+              $p = Start-Process msiexec.exe -Wait -PassThru -ArgumentList "/i `"$msi`" /qn /norestart /l*v `"$log`""
+              # 1618: another installation is running (e.g. Windows Update); wait and retry
+              if ($p.ExitCode -ne 1618) { break }
+              Start-Sleep -Seconds 30
+            }
+            if ($p.ExitCode -notin 0, 3010) { throw "msiexec /i $msi ended with $($p.ExitCode), see $log" }
+          }
+
+          function Get-Flameshots {
+            $roots = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall',
+                     'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall',
+                     'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall'
+            $found = @(foreach ($root in $roots) {
+              if (Test-Path $root) {
+                Get-ChildItem $root | Get-ItemProperty -ErrorAction SilentlyContinue |
+                  Where-Object { $_.DisplayName -like 'Flameshot*' }
+              }
+            })
+            $found | Format-List DisplayName, DisplayVersion, Publisher, InstallLocation, PSPath | Out-Host
+            return , $found
+          }
+
+          Install-Msi $official "$logs\official.log"
+          $before = Get-Flameshots
+          if ($before.Count -ne 1 -or $before[0].DisplayVersion -ne $version) {
+            throw "The official Flameshot $version did not install as one entry"
+          }
+
+          # The user's settings: installers must never touch them
+          $ini = "$env:APPDATA\flameshot\flameshot.ini"
+          New-Item -ItemType Directory -Force -Path (Split-Path $ini) | Out-Null
+          Set-Content -Path $ini -Value '[General]', 'contrastOpacity=190', 'showStartupLaunchMessage=false', '',
+                                        '[Shortcuts]', 'TAKE_SCREENSHOT=Ctrl+4'
+          $iniHash = (Get-FileHash $ini).Hash
+
+          Install-Msi $ours[0].FullName "$logs\ours.log"
+          $after = Get-Flameshots
+
+          $problems = @()
+          if ($after.Count -ne 1) {
+            $problems += "$($after.Count) Flameshot entries in installed apps, expected 1"
+          } elseif ($after[0].DisplayVersion -ne $expected) {
+            $problems += "Installed apps shows Flameshot $($after[0].DisplayVersion), expected $expected"
+          }
+          $exe = "$env:ProgramFiles\Flameshot\bin\flameshot.exe"
+          if (-not (Test-Path $exe)) {
+            $problems += "$exe is missing"
+          } else {
+            $product = (Get-Item $exe).VersionInfo.ProductVersion
+            "flameshot.exe product version: $product"
+            if ($product -notlike '*-mine.*') { $problems += "flameshot.exe is not ours (product version $product)" }
+          }
+          if (-not (Test-Path $ini)) {
+            $problems += 'The settings file is gone'
+          } elseif ((Get-FileHash $ini).Hash -ne $iniHash) {
+            $problems += 'The settings file changed'
+          }
+
+          foreach ($problem in $problems) { "::error::$problem" }
+          if ($problems.Count -gt 0) { exit 1 }
+          "Install check passed: one Flameshot, $expected, settings untouched"
+
+      - name: Upload the installer logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: install-check-logs
+          path: ${{ runner.temp }}/msi-logs
           overwrite: true
