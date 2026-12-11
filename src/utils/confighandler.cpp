@@ -137,7 +137,7 @@ static QMap<class QString, QSharedPointer<ValueHandler>>
     OPTION("copyOnDoubleClick"           ,Bool               ( false         )),
     // Dots resize the selection, its outline moves it and a drag outside
     // starts a new one, also while a drawing tool is active
-    OPTION("selectionAlwaysAdjustable"   ,Bool               ( false         )),
+    OPTION("selectionAlwaysAdjustable"   ,Bool               ( true          )),
     OPTION("uploadClientSecret"          ,String             ( "313baf0c7b4d3ff" )),
     OPTION("showSelectionGeometry"       , BoundedInt        ( 0, 5, 4       )),
     OPTION("showSelectionGeometryHideTime", LowerBoundedInt  ( 0, 3000       )),
