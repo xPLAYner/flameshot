@@ -52,6 +52,7 @@ GeneralConf::GeneralConf(QWidget* parent)
     initShowSidePanelButton();
     initUseJpgForClipboard();
     initCopyOnDoubleClick();
+    initSelectionAlwaysAdjustable();
     initSaveAfterCopy();
     initCopyPathAfterSave();
     initAntialiasingPinZoom();
@@ -105,6 +106,7 @@ void GeneralConf::_updateComponents(bool allowEmptySavePath)
     m_antialiasingPinZoom->setChecked(config.antialiasingPinZoom());
     m_useJpgForClipboard->setChecked(config.useJpgForClipboard());
     m_copyOnDoubleClick->setChecked(config.copyOnDoubleClick());
+    m_selectionAlwaysAdjustable->setChecked(config.selectionAlwaysAdjustable());
 #ifdef ENABLE_IMGUR
     m_uploadWithoutConfirmation->setChecked(config.uploadWithoutConfirmation());
     m_copyURLAfterUpload->setChecked(config.copyURLAfterUpload());
@@ -513,6 +515,22 @@ void GeneralConf::initCopyOnDoubleClick()
     connect(m_copyOnDoubleClick, &QCheckBox::clicked, this, [](bool checked) {
         ConfigHandler().setCopyOnDoubleClick(checked);
     });
+}
+
+void GeneralConf::initSelectionAlwaysAdjustable()
+{
+    m_selectionAlwaysAdjustable =
+      new QCheckBox(tr("Move and resize the selection at any time"), this);
+    m_selectionAlwaysAdjustable->setToolTip(
+      tr("Drag the dots of the selection to resize it and its outline to move "
+         "it, also while a drawing tool is active. A drag outside the "
+         "selection starts a new one; a click outside keeps it."));
+    m_scrollAreaLayout->addWidget(m_selectionAlwaysAdjustable);
+
+    connect(
+      m_selectionAlwaysAdjustable, &QCheckBox::clicked, this, [](bool checked) {
+          ConfigHandler().setSelectionAlwaysAdjustable(checked);
+      });
 }
 
 void GeneralConf::initCopyAndCloseAfterUpload()

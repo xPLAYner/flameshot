@@ -88,6 +88,7 @@ private:
     void initConfigButtons();
     void initCopyAndCloseAfterUpload();
     void initCopyOnDoubleClick();
+    void initSelectionAlwaysAdjustable();
     void initCopyPathAfterSave();
     void initHistoryConfirmationToDelete();
     void initPredefinedColorPaletteLarge();
@@ -168,6 +169,7 @@ private:
     QCheckBox* m_showMagnifier;
     QCheckBox* m_squareMagnifier;
     QCheckBox* m_copyOnDoubleClick;
+    QCheckBox* m_selectionAlwaysAdjustable;
     QCheckBox* m_showSelectionGeometry;
     QComboBox* m_selectGeometryLocation;
     QComboBox* m_startingTool;

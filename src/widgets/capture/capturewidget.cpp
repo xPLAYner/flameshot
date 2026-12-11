@@ -754,12 +754,16 @@ void CaptureWidget::paintEvent(QPaintEvent* paintEvent)
        any of the conditions that current trigger it you'll need to change here,
        too
     */
+    // The tool's mouse preview shows only where a press would draw
+    const bool mousePreview = m_previewEnabled && activeButtonTool() &&
+                              m_activeButton->tool()->showMousePreview() &&
+                              !selectionTakesPress(m_context.mousePos) &&
+                              !selectionCursorShown();
     bool save = false;
-    if (m_xywhDisplay ||                           // clause 1: xywh display
-        m_displayGrid ||                           // clause 2: display grid
-        (m_activeTool && m_mouseIsClicked) ||      // clause 3: tool/click
-        (m_previewEnabled && activeButtonTool() && // clause 4: mouse preview
-         m_activeButton->tool()->showMousePreview())) {
+    if (m_xywhDisplay ||                      // clause 1: xywh display
+        m_displayGrid ||                      // clause 2: display grid
+        (m_activeTool && m_mouseIsClicked) || // clause 3: tool/click
+        mousePreview) {                       // clause 4: mouse preview
         painter.save();
         save = true;
     }
@@ -850,8 +854,7 @@ void CaptureWidget::paintEvent(QPaintEvent* paintEvent)
 
     if (m_activeTool && m_mouseIsClicked) {
         m_activeTool->process(painter, m_context.screenshot);
-    } else if (m_previewEnabled && activeButtonTool() &&
-               m_activeButton->tool()->showMousePreview()) {
+    } else if (mousePreview) {
         m_activeButton->tool()->paintMousePreview(painter, m_context);
     }
     if (save)
@@ -978,6 +981,14 @@ void CaptureWidget::mousePressEvent(QMouseEvent* e)
     } else if (e->button() == Qt::LeftButton) {
         m_mouseIsClicked = true;
 
+        if (selectionTakesPress(m_mousePressedPos)) {
+            // The selection takes this drag: first finish an open text box
+            handleToolSignal(CaptureTool::REQ_COMMIT_CURRENT_TOOL);
+            updateSelectionState();
+            updateCursor();
+            return;
+        }
+
         // Click using a tool excluding tool MOVE
         if (startDrawObjectTool(m_mousePressedPos)) {
             // return if success
@@ -1001,6 +1012,12 @@ void CaptureWidget::mousePressEvent(QMouseEvent* e)
 
 void CaptureWidget::mouseDoubleClickEvent(QMouseEvent* event)
 {
+    if (event->button() == Qt::LeftButton &&
+        selectionTakesPress(event->pos())) {
+        // The selection takes the drag of this second press, as of a press
+        m_panel->setActiveLayer(-1);
+        handleToolSignal(CaptureTool::REQ_COMMIT_CURRENT_TOOL);
+    }
     int activeLayerIndex = m_panel->activeLayerIndex();
     if (activeLayerIndex != -1) {
         // Start object editing
@@ -1589,6 +1606,8 @@ void CaptureWidget::initSelection()
 {
     // Be mindful of the order of statements, so that slots are called properly
     m_selection = new SelectionWidget(m_uiColor, this);
+    m_selectionAlwaysAdjustable = m_config.selectionAlwaysAdjustable();
+    m_selection->setAlwaysAdjustable(m_selectionAlwaysAdjustable);
     QRect initialSelection = m_context.request.initialSelection();
     connect(m_selection, &SelectionWidget::geometryChanged, this, [this]() {
         QRect constrainedToCaptureArea =
@@ -2010,6 +2029,8 @@ void CaptureWidget::updateCursor()
 {
     if (m_colorPicker && m_colorPicker->isVisible()) {
         setCursor(Qt::ArrowCursor);
+    } else if (selectionCursorShown()) {
+        setCursor(m_selection->cursor());
     } else if (m_activeButton != nullptr &&
                activeButtonToolType() != CaptureTool::TYPE_MOVESELECTION) {
         setCursor(Qt::CrossCursor);
@@ -2037,6 +2058,35 @@ void CaptureWidget::updateSelectionState()
             m_selection->setIgnoreMouse(true);
         }
     }
+}
+
+/**
+ * With the selection always adjustable, whether a press there is the
+ * selection's: on its dots, its outline or outside it, where the tools neither
+ * draw nor pick drawn objects.
+ */
+bool CaptureWidget::selectionTakesPress(const QPoint& pos) const
+{
+    return m_selectionAlwaysAdjustable &&
+           m_selection->getMouseSide(pos) != SelectionWidget::CENTER;
+}
+
+/**
+ * With the selection always adjustable, whether the cursor is the selection's
+ * whatever the tool: over its dots and its outline, and while it is adjusted.
+ */
+bool CaptureWidget::selectionCursorShown() const
+{
+    if (!m_selectionAlwaysAdjustable) {
+        return false;
+    } else if (m_selection->isAdjusting()) {
+        return true;
+    } else if (m_mouseIsClicked) {
+        // A drag of the tool or of a drawn object
+        return false;
+    }
+    auto side = m_selection->getMouseSide(mapFromGlobal(QCursor::pos()));
+    return side != SelectionWidget::NO_SIDE && side != SelectionWidget::CENTER;
 }
 
 void CaptureWidget::updateTool(CaptureTool* tool)

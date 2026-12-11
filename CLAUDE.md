@@ -64,16 +64,17 @@ to one monitor at a time in v14, #4498). Its new versions are still merged in, f
 
 ## Our features
 
-What each does and the decisions that shaped it. The first two were built to be offered to the original (each behind
-its own setting, default as the original's except where the entry says otherwise, with why its team did not take
-it); later ones are our own design.
+What each does and the decisions that shaped it. The first three were built to be offered to the original (each
+behind its own setting, default as the original's except where the entry says otherwise, with where it stands with
+the original's team); later ones are our own design.
 
 - **Starting tool** (General tab; setting `startingTool`: empty = none, `last`, or a drawing tool's type name such
   as `TYPE_ARROW`). Turned down by the original in Nov 2025 (issue #4311: one key away already, and fewer settings
   wanted).
   - The tool switches on once the area is drawn, not at capture start: a tool makes the selection ignore the mouse,
-    so no area could be drawn. A fixed starting area (command line, saved last region) switches it on at once, so
-    that area can only be redrawn once the tool is switched off (Esc, or its button).
+    so no area could be drawn (with "Move and resize the selection at any time" on it could, but the tool still
+    waits). A fixed starting area (command line, saved last region) switches it on at once; with that setting off,
+    the area can then only be redrawn once the tool is switched off (Esc, or its button).
   - At most once per capture: switching the tool off and redrawing the area does not bring it back. A tool picked
     before the area exists wins. An area under 10 px either way (a shaky click) does not count: the tool waits for
     the next area.
@@ -83,7 +84,8 @@ it); later ones are our own design.
     setting to its default. Unknown values, and tools that do not draw, count as none.
   - Kept after review: tools hidden in the Interface tab still qualify, as their shortcuts do; Esc first switches
     the tool off, a second closes; with copy-on-double-click, the double-click's first click draws with the tool.
-    While a tool is on, the area's edges cannot be dragged (the original's behaviour): the next wish.
+    While a tool is on, the area's edges cannot be dragged (the original's behaviour), unless "Move and resize the
+    selection at any time" is on.
 - **Capture all monitors at once** (General tab, Windows only; setting `captureAllMonitors`). The original went to
   one monitor at a time in v14 (commit 53d4da8f, PR #4498: scaling and monitor placement fixes, as on macOS); our
   question in their #4894 had no answer yet (Dec 2026).
@@ -103,6 +105,32 @@ it); later ones are our own design.
     magnifier can be cut off near the bottom of the higher monitor in an offset layout. "Grab Color" in the side
     panel reads the wrong pixel when a monitor sits left of or above the main one, or has scaling other than 100% -
     already wrong on a second monitor in the original: a separate fix.
+- **Move and resize the selection at any time** (General tab; setting `selectionAlwaysAdjustable`), Lightshot's
+  way: the user came from it and, with the Starting tool, almost always has a tool on, while the original makes the
+  selection ignore the mouse whenever a drawing tool is on. Not asked of the original.
+  - On by default in our copy, as "Capture all monitors at once": the feature's commit keeps it off, one last commit
+    of its own flips the default. Off, everything is exactly the original's.
+  - Only the 8 dots resize the area; the rest of the outline (the band where the original resizes a side) moves it,
+    with or without a tool. Inside, a drawing tool draws; with no tool, as the original (pick or move a drawn object,
+    else move the area); the Move tool as before. Outside, a drag starts a new area from the press point once the
+    mouse has moved more than 3 px, and a plain click keeps the area (the original removes it when no tool is on).
+    With no area yet, a drag draws one even with a tool on. Arrow keys as before. A quick click then drag (the
+    second press comes as a double click) works like any drag.
+  - Who takes a drag is decided at the press and holds for the whole drag (the selection's event filter sees the
+    press before the capture window does): a stroke started inside may run past the edge (the part outside is left
+    out of the picture), but none can start outside or on the outline's inner half (about 10 px inside the edge).
+    So a drawing outside the area, or under that band, can no longer be picked by a click there (the original
+    allows it): the side panel's list or Ctrl+Z still reach it, and outside the area a right-click too.
+  - Drawings stay where they are when the area moves, resizes or is replaced (outside it they show dimmed and are
+    left out; Ctrl+Z removes them), and the tool stays on. A press on the dots, the outline or outside first commits
+    an open text box. Cursor: open hand on the outline, closed while moving, resize arrows on the dots, the tool's
+    crosshair inside; the tool's size preview shows only where a press would draw.
+  - Turned down with the user: Shift+drag or middle-button drag to move (the outline instead); clearing the drawings
+    when a new area starts; removing the area on a click outside (a shaky click must never lose it). An area under
+    about 40 px has no outline left between the dots: a drag inside with no tool, or the Move tool, moves it, and
+    under about 20 px, where the dots cover it all, only the arrow keys do.
+  - Next, a pull request of its own: a "Clear all" that removes every drawing at once (undoable); Flameshot has only
+    undo and deleting one object at a time.
 - **Simpler tray menu** (Dec 2026; no setting). The first step of the menus' rework, one pull request each: the tray
   menu, then the settings window, then the capture's side panel. Right-click: Take screenshot (on Windows the capture
   shortcut shown beside it as text only - the key is QHotkey's global hotkey - with the Windows key named first, as
