@@ -386,6 +386,61 @@ QPixmap ScreenGrabber::grabFullDesktop(bool& ok)
     return screenshot;
 }
 
+#if defined(Q_OS_WIN)
+QPixmap ScreenGrabber::grabAllMonitors(bool& ok)
+{
+    ok = true;
+    m_allMonitorsNativeRect = QRect();
+    m_monitorNativeRects.clear();
+    auto fail = [&]() {
+        AbstractLogger::warning()
+          << tr("Unable to place the monitors in one picture");
+        m_allMonitorsNativeRect = QRect();
+        m_monitorNativeRects.clear();
+        ok = false;
+        return QPixmap();
+    };
+
+    const QList<QScreen*> screens = QGuiApplication::screens();
+    QList<QPixmap> pixmaps;
+    for (QScreen* screen : screens) {
+        QPixmap screenPixmap = screen->grabWindow(0);
+        screenPixmap.setDevicePixelRatio(1.0);
+        // On Windows Qt keeps a screen's top left corner in native pixels and
+        // only scales its size, so this is where the monitor really is.
+        const QRect nativeRect(screen->geometry().topLeft(),
+                               screenPixmap.size());
+        bool overlaps = nativeRect.isEmpty();
+        for (const QRect& other : std::as_const(m_monitorNativeRects)) {
+            overlaps = overlaps || other.intersects(nativeRect);
+        }
+        if (overlaps) {
+            return fail();
+        }
+        m_monitorNativeRects.append(nativeRect);
+        m_allMonitorsNativeRect = m_allMonitorsNativeRect.united(nativeRect);
+        pixmaps.append(screenPixmap);
+    }
+
+    // Parts of the bounding box that no monitor covers stay black
+    QPixmap desktop(m_allMonitorsNativeRect.size());
+    if (desktop.isNull()) {
+        return fail();
+    }
+    desktop.fill(Qt::black);
+    QPainter painter(&desktop);
+    painter.setCompositionMode(QPainter::CompositionMode_Source);
+    const QPoint origin = m_allMonitorsNativeRect.topLeft();
+    for (int i = 0; i < pixmaps.size(); ++i) {
+        painter.drawPixmap(m_monitorNativeRects[i].topLeft() - origin,
+                           pixmaps[i]);
+    }
+    painter.end();
+
+    return desktop;
+}
+#endif
+
 QRect ScreenGrabber::screenGeometry(QScreen* screen)
 {
     QRect geometry = screen->geometry();

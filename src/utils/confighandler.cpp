@@ -151,6 +151,11 @@ static QMap<class QString, QSharedPointer<ValueHandler>>
     // the monitor selection UI. Not supported on Wayland.
     OPTION("captureActiveMonitor"         ,Bool               ( false         )),
 #endif
+#if defined(Q_OS_WIN)
+    // Show one capture window over all monitors, so that a selection can
+    // cross from one monitor to another.
+    OPTION("captureAllMonitors"           ,Bool               ( true          )),
+#endif
 #if defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)
     // Bypass freedesktop portal and use Qt's native X11
     // screenshot method. Intended for WMs without xdg-desktop-portal.
