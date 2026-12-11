@@ -21,9 +21,9 @@ them separately when the user says so.
   artifact names. The user installs the .msi over the official one: same place, same settings and shortcuts (the
   portable zip keeps its own settings file beside flameshot.exe).
 - **Small, separate changes in the original's style** (CI checks formatting with clang-format 11), each feature on
-  its own branch and behind its own setting whose default keeps the original's behaviour, so each one can later go
-  to the original as a pull request of its own. Translation (.ts) files are left alone: the original regenerates
-  them.
+  its own branch and behind its own setting whose default keeps the original's behaviour in the feature's own
+  commits (our copy may flip it in a last commit of its own: see the feature's entry), so each one can later go to
+  the original as a pull request of its own. Translation (.ts) files are left alone: the original regenerates them.
 - **Keeping up**: when the original releases a new version, merge it into `master` in a pull request of its own,
   rebuild, release.
 - Each commit is reviewed by a fresh agent before it is pushed (bugs first). The licence is GPL-3.0 and stays.
@@ -59,8 +59,8 @@ them separately when the user says so.
 
 ## Our features
 
-Each behind its own setting, default as the original; why the original's team did not take it, and the decisions
-that shaped it.
+Each behind its own setting, default as the original (except where an entry says otherwise); why the original's
+team did not take it, and the decisions that shaped it.
 
 - **Starting tool** (General tab; setting `startingTool`: empty = none, `last`, or a drawing tool's type name such
   as `TYPE_ARROW`). Turned down by the original in Nov 2025 (issue #4311: one key away already, and fewer settings
@@ -78,3 +78,22 @@ that shaped it.
   - Kept after review: tools hidden in the Interface tab still qualify, as their shortcuts do; Esc first switches
     the tool off, a second closes; with copy-on-double-click, the double-click's first click draws with the tool.
     While a tool is on, the area's edges cannot be dragged (the original's behaviour): the next wish.
+- **Capture all monitors at once** (General tab, Windows only; setting `captureAllMonitors`). The original went to
+  one monitor at a time in v14 (commit 53d4da8f, PR #4498: scaling and monitor placement fixes, as on macOS); our
+  question in their #4894 had no answer yet (Dec 2026).
+  - On by default in our copy, on purpose: the feature's own commits keep it off, and one last commit of its own
+    flips the default, so offering the feature to the original drops just that commit. Don't "fix" it back.
+  - One capture window over the bounding box of all monitors, black where no monitor is. It is created on the
+    monitor under the cursor, whose scaling it keeps (on a monitor with other scaling the toolbar, handles and text
+    look bigger or smaller; the picture stays exact), and stretched with SetWindowPos in native pixels before it
+    shows, as Qt's coordinates of monitors with different scaling do not line up; WM_DPICHANGED is swallowed while
+    it spans. Stretching only after showing made it flicker.
+  - A monitor picked (tray "Select Screen", the launcher's Rectangular Region, `screen --edit -n N`) still captures
+    that one; `full`, plain `screen` and the launcher's Full Screen never open the capture window, so they are
+    unchanged. A single monitor, or a combined picture that cannot be made, falls back to the original's path. While
+    it is on, "Capture active monitor" is greyed out, its value kept.
+  - Kept after review: `screen --edit` without `-n` now covers all monitors too (it cannot be told from `gui`);
+    with mixed scaling, a pin from the other monitor is sized by the starting monitor's scaling; the optional
+    magnifier can be cut off near the bottom of the higher monitor in an offset layout. "Grab Color" in the side
+    panel reads the wrong pixel when a monitor sits left of or above the main one, or has scaling other than 100% -
+    already wrong on a second monitor in the original: a separate fix.
