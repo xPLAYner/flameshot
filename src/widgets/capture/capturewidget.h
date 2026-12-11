@@ -140,6 +140,8 @@ private:
     void updateSizeIndicator();
     void updateCursor();
     void updateSelectionState();
+    bool selectionTakesPress(const QPoint& pos) const;
+    bool selectionCursorShown() const;
     void updateTool(CaptureTool* tool);
     void updateLayersPanel();
     bool promptQuit();
@@ -268,4 +270,8 @@ private:
     // Remember the last tool picked, for the "last" starting tool
     bool m_rememberLastTool{ false };
     CaptureTool::Type m_lastPickedTool{ CaptureTool::NONE };
+
+    // Dots resize the selection, its outline moves it and a drag outside
+    // starts a new one, whatever the tool (selectionAlwaysAdjustable setting)
+    bool m_selectionAlwaysAdjustable{ false };
 };
