@@ -11,6 +11,7 @@
 #include "utils/confighandler.h"
 #include "utils/globalvalues.h"
 #include "utils/pathinfo.h"
+#include "widgets/infowindow.h"
 
 #include <QApplication>
 #include <QDialogButtonBox>
@@ -41,7 +42,7 @@ ConfigWindow::ConfigWindow(QWidget* parent)
 
     setAttribute(Qt::WA_DeleteOnClose);
     setWindowIcon(QIcon(GlobalValues::iconPath()));
-    setWindowTitle(tr("Configuration"));
+    setWindowTitle(tr("Settings"));
 
     connect(ConfigHandler::getInstance(),
             &ConfigHandler::fileChanged,
@@ -89,6 +90,15 @@ ConfigWindow::ConfigWindow(QWidget* parent)
     shortcutsLayout->addWidget(m_shortcuts);
     m_tabWidget->addTab(
       m_shortcutsTab, QIcon(modifier + "shortcut.svg"), tr("Shortcuts"));
+
+    // about: the About window's content, kept to its own height at the top
+    m_aboutTab = new QWidget();
+    auto* aboutLayout = new QVBoxLayout(m_aboutTab);
+    auto* about = new InfoWindow(m_aboutTab);
+    about->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
+    aboutLayout->addWidget(about);
+    aboutLayout->addStretch();
+    m_tabWidget->addTab(m_aboutTab, QIcon(modifier + "info.svg"), tr("About"));
 
     // connect update sigslots
     connect(this,

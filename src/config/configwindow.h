@@ -38,6 +38,7 @@ private:
 
     VisualsEditor* m_visuals;
     QWidget* m_visualsTab;
+    QWidget* m_aboutTab;
 
     void initErrorIndicator(QWidget* tab, QWidget* widget);
 };

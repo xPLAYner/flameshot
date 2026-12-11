@@ -309,6 +309,12 @@ void Flameshot::config()
 #if defined(Q_OS_MACOS)
         showDockIcon(m_configWindow);
 #endif
+    } else {
+        // Already open, maybe minimized or behind other windows
+        Qt::WindowStates state = m_configWindow->windowState();
+        m_configWindow->setWindowState(state & ~Qt::WindowMinimized);
+        m_configWindow->raise();
+        m_configWindow->activateWindow();
     }
 }
 

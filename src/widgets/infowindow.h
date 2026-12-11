@@ -21,6 +21,9 @@ public:
 
 private:
     Ui::InfoWindow* ui;
+#if !defined(DISABLE_UPDATE_CHECKER)
+    void initUpdateCheck();
+#endif
 
 protected:
     void keyPressEvent(QKeyEvent* event);
