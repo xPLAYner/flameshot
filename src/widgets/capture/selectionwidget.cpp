@@ -14,12 +14,16 @@
 #include <utility>
 
 #define MARGIN (m_THandle.width())
+// As in capturewidget.cpp
+#define MOUSE_DISTANCE_TO_START_MOVING 3
 
 SelectionWidget::SelectionWidget(QColor c, QWidget* parent)
   : QWidget(parent)
   , m_color(std::move(c))
   , m_activeSide(NO_SIDE)
   , m_ignoreMouse(false)
+  , m_alwaysAdjustable(false)
+  , m_ownsDrag(false)
   , m_aspectRatio(1)
 {
     // prevents this widget from consuming CaptureToolButton mouse events
@@ -41,6 +45,7 @@ SelectionWidget::SelectionWidget(QColor c, QWidget* parent)
     m_TLHandle = m_TRHandle = m_BLHandle = m_BRHandle = m_LHandle = m_THandle =
       m_RHandle = m_BHandle = handleRect;
     m_TLArea = m_TRArea = m_BLArea = m_BRArea = areaRect;
+    m_LHandleArea = m_THandleArea = m_RHandleArea = m_BHandleArea = areaRect;
 
     m_areaOffset = QPoint(-sideVal / 2, -sideVal / 2);
     m_handleOffset = QPoint(-handleSide / 2, -handleSide / 2);
@@ -65,6 +70,20 @@ SelectionWidget::SideType SelectionWidget::getMouseSide(
         return BOTTOMLEFT_SIDE;
     } else if (m_BRArea.contains(localPos)) {
         return BOTTOMRIGHT_SIDE;
+    } else if (m_alwaysAdjustable) {
+        // Only the dots resize the selection, the rest of its outline moves it
+        if (m_LHandleArea.contains(localPos)) {
+            return LEFT_SIDE;
+        } else if (m_THandleArea.contains(localPos)) {
+            return TOP_SIDE;
+        } else if (m_RHandleArea.contains(localPos)) {
+            return RIGHT_SIDE;
+        } else if (m_BHandleArea.contains(localPos)) {
+            return BOTTOM_SIDE;
+        } else if (m_LArea.contains(localPos) || m_TArea.contains(localPos) ||
+                   m_RArea.contains(localPos) || m_BArea.contains(localPos)) {
+            return OUTLINE;
+        }
     } else if (m_LArea.contains(localPos)) {
         return LEFT_SIDE;
     } else if (m_TArea.contains(localPos)) {
@@ -73,7 +92,8 @@ SelectionWidget::SideType SelectionWidget::getMouseSide(
         return RIGHT_SIDE;
     } else if (m_BArea.contains(localPos)) {
         return BOTTOM_SIDE;
-    } else if (rect().contains(localPos)) {
+    }
+    if (rect().contains(localPos)) {
         return CENTER;
     } else {
         return NO_SIDE;
@@ -109,7 +129,30 @@ SelectionWidget::SideType getProperSide(SelectionWidget::SideType side,
 void SelectionWidget::setIgnoreMouse(bool ignore)
 {
     m_ignoreMouse = ignore;
+    if (m_alwaysAdjustable && ignore && m_activeSide == CENTER) {
+        // A drawn object was picked by the press inside: the drag is its own
+        m_ownsDrag = false;
+        m_activeSide = NO_SIDE;
+    }
     updateCursor();
+}
+
+/**
+ * Let the dots resize the selection, its outline move it and a drag outside it
+ * start a new one, whatever the active tool: setIgnoreMouse then only concerns
+ * presses inside the selection. A click outside keeps the selection.
+ */
+void SelectionWidget::setAlwaysAdjustable(bool adjustable)
+{
+    m_alwaysAdjustable = adjustable;
+}
+
+/**
+ * Whether the selection is being moved or resized by a drag it took.
+ */
+bool SelectionWidget::isAdjusting() const
+{
+    return m_ownsDrag && m_activeSide != NO_SIDE;
 }
 
 /**
@@ -156,7 +199,9 @@ QRect SelectionWidget::rect() const
 
 bool SelectionWidget::eventFilter(QObject* obj, QEvent* event)
 {
-    if (m_ignoreMouse && dynamic_cast<QMouseEvent*>(event)) {
+    if (m_alwaysAdjustable && dynamic_cast<QMouseEvent*>(event)) {
+        adjustableMouseEvent(static_cast<QMouseEvent*>(event));
+    } else if (m_ignoreMouse && dynamic_cast<QMouseEvent*>(event)) {
         m_activeSide = NO_SIDE;
         unsetCursor();
     } else if (event->type() == QEvent::MouseButtonRelease) {
@@ -167,6 +212,48 @@ bool SelectionWidget::eventFilter(QObject* obj, QEvent* event)
         parentMouseMoveEvent(static_cast<QMouseEvent*>(event));
     }
     return false;
+}
+
+// When the selection is always adjustable, the press decides who takes the
+// drag, for the whole drag: the dots, the outline and the outside always adjust
+// the selection, while inside it the active tool or a picked object may take it
+void SelectionWidget::adjustableMouseEvent(QMouseEvent* e)
+{
+    switch (e->type()) {
+        // The second press of a double click comes as a double click event:
+        // a quick click then drag must work all the same
+        case QEvent::MouseButtonPress:
+        case QEvent::MouseButtonDblClick:
+            if (e->button() != Qt::LeftButton) {
+                break;
+            }
+            m_ownsDrag = !(m_ignoreMouse && getMouseSide(e->pos()) == CENTER);
+            if (m_ownsDrag) {
+                parentMousePressEvent(e);
+                updateCursor();
+            } else {
+                m_activeSide = NO_SIDE;
+                unsetCursor();
+            }
+            break;
+        case QEvent::MouseMove:
+            if (m_ownsDrag) {
+                parentMouseMoveEvent(e);
+            } else if (e->buttons() == Qt::NoButton) {
+                updateCursor();
+            } else {
+                unsetCursor();
+            }
+            break;
+        case QEvent::MouseButtonRelease:
+            if (e->button() == Qt::LeftButton && m_ownsDrag) {
+                m_ownsDrag = false;
+                parentMouseReleaseEvent(e);
+            }
+            break;
+        default:
+            break;
+    }
 }
 
 void SelectionWidget::parentMousePressEvent(QMouseEvent* e)
@@ -185,7 +272,7 @@ void SelectionWidget::parentMousePressEvent(QMouseEvent* e)
 void SelectionWidget::parentMouseReleaseEvent(QMouseEvent* e)
 {
     // released outside of the selection area
-    if (!getMouseSide(e->pos())) {
+    if (!m_alwaysAdjustable && !getMouseSide(e->pos())) {
         hide();
     }
 
@@ -204,7 +291,14 @@ void SelectionWidget::parentMouseMoveEvent(QMouseEvent* e)
 
     SideType mouseSide = m_activeSide;
     if (!m_activeSide) {
-        mouseSide = getMouseSide(e->pos());
+        if (!m_alwaysAdjustable) {
+            mouseSide = getMouseSide(e->pos());
+        } else if ((e->pos() - m_dragStartPos).manhattanLength() <=
+                   MOUSE_DISTANCE_TO_START_MOVING) {
+            // The press was outside the selection: a new one starts there
+            // once the mouse has moved a few pixels, so a click keeps it
+            return;
+        }
     }
 
     QPoint pos;
@@ -214,6 +308,11 @@ void SelectionWidget::parentMouseMoveEvent(QMouseEvent* e)
         m_activeSide = TOPLEFT_SIDE;
         pos = m_dragStartPos;
         setGeometry({ pos, pos });
+        if (m_alwaysAdjustable) {
+            // The mouse has already moved a few pixels: follow it at once
+            mouseSide = TOPLEFT_SIDE;
+            pos = e->pos();
+        }
     } else {
         pos = e->pos();
     }
@@ -508,6 +607,11 @@ void SelectionWidget::updateAreas()
     m_THandle.moveTo(m_TArea.center() + m_handleOffset);
     m_RHandle.moveTo(m_RArea.center() + m_handleOffset);
     m_BHandle.moveTo(m_BArea.center() + m_handleOffset);
+
+    m_LHandleArea.moveTo(m_LArea.center() + m_areaOffset);
+    m_THandleArea.moveTo(m_TArea.center() + m_areaOffset);
+    m_RHandleArea.moveTo(m_RArea.center() + m_areaOffset);
+    m_BHandleArea.moveTo(m_BArea.center() + m_areaOffset);
 }
 
 void SelectionWidget::updateCursor()
@@ -541,6 +645,9 @@ void SelectionWidget::updateCursor()
             break;
         case BOTTOM_SIDE:
             setCursor(Qt::SizeVerCursor);
+            break;
+        case OUTLINE:
+            setCursor(m_activeSide ? Qt::ClosedHandCursor : Qt::OpenHandCursor);
             break;
         default:
             if (m_activeSide) {

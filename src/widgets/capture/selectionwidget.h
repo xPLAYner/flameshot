@@ -23,6 +23,9 @@ public:
         TOPRIGHT_SIDE = TOP_SIDE | RIGHT_SIDE,
         BOTTOMRIGHT_SIDE = BOTTOM_SIDE | RIGHT_SIDE,
         CENTER = 0b10000,
+        // The outline between the dots, which moves the selection when it is
+        // always adjustable
+        OUTLINE = 0b100000,
     };
 
     explicit SelectionWidget(QColor c, QWidget* parent = nullptr);
@@ -32,6 +35,8 @@ public:
 
     void setIgnoreMouse(bool ignore);
     void setIdleCentralCursor(const QCursor& cursor);
+    void setAlwaysAdjustable(bool adjustable);
+    bool isAdjusting() const;
 
     void setGeometryAnimated(const QRect& r);
     void setGeometry(const QRect& r);
@@ -80,6 +85,7 @@ public slots:
 private:
     void updateAreas();
     void updateCursor();
+    void adjustableMouseEvent(QMouseEvent* e);
     void setGeometryByKeyboard(const QRect& r);
 
     QPropertyAnimation* m_animation;
@@ -92,6 +98,8 @@ private:
     SideType m_activeSide;
     QCursor m_idleCentralCursor;
     bool m_ignoreMouse;
+    bool m_alwaysAdjustable;
+    bool m_ownsDrag;
     bool m_mouseStartMove;
     float m_aspectRatio;
 
@@ -104,4 +112,6 @@ private:
 
     QRect m_TLArea, m_TRArea, m_BLArea, m_BRArea;
     QRect m_LArea, m_TArea, m_RArea, m_BArea;
+    // The middle dots' areas, when the selection is always adjustable
+    QRect m_LHandleArea, m_THandleArea, m_RHandleArea, m_BHandleArea;
 };
