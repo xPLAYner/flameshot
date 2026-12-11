@@ -2,8 +2,11 @@
 
 The user's own copy of Flameshot (screenshot tool, C++ with Qt), used on Windows 11 with two monitors. The original
 is flameshot-org/flameshot (git remote `upstream`), ours is xPLAYner/flameshot (remote `origin`, branch `master`).
-Goal: the features the user wants, installable now, without waiting on the original's team; each also offered to
-them separately when the user says so.
+Goal: an app of our own built on the original - the features the user wants, simpler menus and settings, later its
+own name and icon (a piece of work of its own: the installer's name, folder and upgrade code, the settings file's
+place and the install check change with it; see Our builds). Since Dec 2026 changes are no longer shaped to be
+offered to the original: its team has settled its look and settings (it turned down more settings in #4311 and went
+to one monitor at a time in v14, #4498). Its new versions are still merged in, for their fixes.
 
 ## Rules
 
@@ -20,22 +23,24 @@ them separately when the user says so.
   our copy tagged `v<original version>-mine.<n>` with the .msi and the zip attached, `<n>` read from that build's
   artifact names. The user installs the .msi over the official one: same place, same settings and shortcuts (the
   portable zip keeps its own settings file beside flameshot.exe).
-- **Small, separate changes in the original's style** (CI checks formatting with clang-format 11), each feature on
-  its own branch and behind its own setting whose default keeps the original's behaviour in the feature's own
-  commits (our copy may flip it in a last commit of its own: see the feature's entry), so each one can later go to
-  the original as a pull request of its own. Translation (.ts) files are left alone: the original regenerates them.
+- **Small changes in the original's style** (CI checks formatting with clang-format 11), each piece of work on its
+  own branch. Build our design in new code beside the original's where reasonable, rather than rewriting theirs, so
+  merging its new versions stays cheap. A new setting only where users really need a choice: simpler is the point
+  (existing settings change only in the settings window's rework, with the user). Translation (.ts) files are left
+  alone: the original regenerates them, and our new or reworded texts (even a changed capital letter) show in
+  English in every language until translations are handled.
 - **Keeping up**: when the original releases a new version, merge it into `master` in a pull request of its own,
   rebuild, release.
 - Each commit is reviewed by a fresh agent before it is pushed (bugs first). The licence is GPL-3.0 and stays.
 
-## Our builds (never offered to the original)
+## Our builds
 
 - **Labels.** Our builds show `<version>-mine.N` (About, `--version`, flameshot.exe's file details, download names);
   Windows' installed apps shows only `<version>.N`. Pull request builds add `-pr<number>`; every other build that is
   not a push to `master` (other branches, runs by hand, even on `master`) adds `-dev`. N is 1 + the highest n among
   the tags `v<version>-mine.<n>`, so it restarts at 1 with each new original version. The Windows workflow's "Set
   env" step works it out and passes CMake `FLAMESHOT_BUILD_SUFFIX` and `FLAMESHOT_BUILD_NUMBER`; with an empty suffix
-  the build is exactly the original's.
+  its labels are exactly the original's.
 - **Their names**: every packaging workflow reads the version with a grep for `set.*(.*FLAMESHOT_VERSION` in the
   top-level CMakeLists.txt, so no other `set(` line there may mention `FLAMESHOT_VERSION` (the C++ define
   `FLAMESHOT_VERSION_SUFFIX`, set in src/CMakeLists.txt, is fine). `APP_VERSION` is left alone: it keys the lock
@@ -59,8 +64,9 @@ them separately when the user says so.
 
 ## Our features
 
-Each behind its own setting, default as the original (except where an entry says otherwise); why the original's
-team did not take it, and the decisions that shaped it.
+What each does and the decisions that shaped it. The first two were built to be offered to the original (each behind
+its own setting, default as the original's except where the entry says otherwise, with why its team did not take
+it); later ones are our own design.
 
 - **Starting tool** (General tab; setting `startingTool`: empty = none, `last`, or a drawing tool's type name such
   as `TYPE_ARROW`). Turned down by the original in Nov 2025 (issue #4311: one key away already, and fewer settings
@@ -88,12 +94,28 @@ team did not take it, and the decisions that shaped it.
     look bigger or smaller; the picture stays exact), and stretched with SetWindowPos in native pixels before it
     shows, as Qt's coordinates of monitors with different scaling do not line up; WM_DPICHANGED is swallowed while
     it spans. Stretching only after showing made it flicker.
-  - A monitor picked (tray "Select Screen", the launcher's Rectangular Region, `screen --edit -n N`) still captures
-    that one; `full`, plain `screen` and the launcher's Full Screen never open the capture window, so they are
-    unchanged. A single monitor, or a combined picture that cannot be made, falls back to the original's path. While
-    it is on, "Capture active monitor" is greyed out, its value kept.
+  - A monitor picked (the launcher's Rectangular Region, `screen --edit -n N`; the tray's "Select Screen" is gone,
+    see Simpler tray menu) still captures that one; `full`, plain `screen` and the launcher's Full Screen never open
+    the capture window, so they are unchanged. A single monitor, or a combined picture that cannot be made, falls
+    back to the original's path. While it is on, "Capture active monitor" is greyed out, its value kept.
   - Kept after review: `screen --edit` without `-n` now covers all monitors too (it cannot be told from `gui`);
     with mixed scaling, a pin from the other monitor is sized by the starting monitor's scaling; the optional
     magnifier can be cut off near the bottom of the higher monitor in an offset layout. "Grab Color" in the side
     panel reads the wrong pixel when a monitor sits left of or above the main one, or has scaling other than 100% -
     already wrong on a second monitor in the original: a separate fix.
+- **Simpler tray menu** (Dec 2026; no setting). The first step of the menus' rework, one pull request each: the tray
+  menu, then the settings window, then the capture's side panel. Right-click: Take screenshot (on Windows the capture
+  shortcut shown beside it as text only - the key is QHotkey's global hotkey - with the Windows key named first, as
+  in Win+Shift+X; Linux has no such setting), Screenshots folder, Settings, then Update available: <version> (only
+  while the automatic check is on, once a newer version is found; opens the original's release page) and Quit. Left
+  click still captures.
+  - About moved to the Settings window's last tab (the About window's content reused: given a parent, InfoWindow is a
+    plain widget), with a Check for updates button that checks now whether or not the automatic check is on, opens a
+    newer version's release page and shows the answer under the button, not as a tray balloon. It needs the daemon,
+    so a window opened by `flameshot config` has no button. The standalone About window (`Flameshot::info`) is kept
+    for merges, with no caller left. The window is titled "Settings"; choosing Settings again brings an open one to
+    the front.
+  - Dropped from the tray menu (the user's choice, no replacement added): Open Launcher and Select Screen. The
+    launcher stays (`flameshot launcher`), as do delay, full screen and one monitor on the command line (`gui -d`,
+    `full`, `screen --edit -n N`); the settings window's rework may bring them back if users miss them.
+  - Update available and Quit share the last group: the separator above them stays when the item is hidden.
