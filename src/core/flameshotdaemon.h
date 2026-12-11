@@ -49,6 +49,8 @@ public:
 
 public slots:
     void checkForUpdates();
+    void checkForUpdatesNow();
+    void openLatestRelease();
     void getLatestAvailableVersion();
 
 private slots:
@@ -56,6 +58,7 @@ private slots:
 
 signals:
     void newVersionAvailable(QVersionNumber version);
+    void updateCheckFinished(const QString& result);
 #endif
 
 private:
@@ -71,6 +74,9 @@ private:
 
     void initTrayIcon();
     void enableTrayIcon(bool enable);
+#if !defined(DISABLE_UPDATE_CHECKER)
+    void requestLatestVersion();
+#endif
 
 #if !(defined(Q_OS_MACOS) || defined(Q_OS_WIN))
     static QDBusMessage createMethodCall(const QString& method);

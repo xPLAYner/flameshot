@@ -1,15 +1,12 @@
 #include "trayicon.h"
-#include "core/capturerequest.h"
 #include "core/flameshot.h"
 #include "core/flameshotdaemon.h"
-#include "core/qguiappcurrentscreen.h"
 #include "utils/confighandler.h"
 #include "utils/globalvalues.h"
 
 #include <QApplication>
-#include <QGuiApplication>
+#include <QKeySequence>
 #include <QMenu>
-#include <QScreen>
 #include <QTimer>
 #include <QUrl>
 #include <QVersionNumber>
@@ -20,10 +17,8 @@
 
 TrayIcon::TrayIcon(QObject* parent)
   : QSystemTrayIcon(parent)
-  , m_screenMenu(nullptr)
 {
     initMenu();
-    initScreenMenu();
 
     setToolTip(QStringLiteral("Flameshot"));
 #if defined(Q_OS_MACOS)
@@ -109,7 +104,7 @@ void TrayIcon::initMenu()
 {
     m_menu = new QMenu();
 
-    m_captureAction = new QAction(tr("&Take Screenshot"), this);
+    m_captureAction = new QAction(tr("&Take screenshot"), this);
 
     updateCaptureActionShortcut();
 
@@ -130,28 +125,21 @@ void TrayIcon::initMenu()
     });
 #endif
     });
-    m_launcherAction = new QAction(tr("&Open Launcher"), this);
-    connect(m_launcherAction,
-            &QAction::triggered,
-            Flameshot::instance(),
-            &Flameshot::launcher);
-    auto* configAction = new QAction(tr("&Configuration"), this);
+    auto* configAction = new QAction(tr("&Settings"), this);
     connect(configAction,
             &QAction::triggered,
             Flameshot::instance(),
             &Flameshot::config);
-    m_infoAction = new QAction(tr("&About"), this);
-    connect(m_infoAction,
-            &QAction::triggered,
-            Flameshot::instance(),
-            &Flameshot::info);
 
 #if !defined(DISABLE_UPDATE_CHECKER)
-    m_appUpdates = new QAction(tr("Check for updates"), this);
+    // Shown only once the automatic check has found a newer version: it opens
+    // that version's release page. A check by hand is in Settings > About.
+    m_appUpdates = new QAction(this);
+    m_appUpdates->setVisible(false);
     connect(m_appUpdates,
             &QAction::triggered,
             FlameshotDaemon::instance(),
-            &FlameshotDaemon::checkForUpdates);
+            &FlameshotDaemon::openLatestRelease);
 
     connect(FlameshotDaemon::instance(),
             &FlameshotDaemon::newVersionAvailable,
@@ -159,7 +147,7 @@ void TrayIcon::initMenu()
             [this](const QVersionNumber& version) {
                 if (ConfigHandler().checkForUpdates()) {
                     QString newVersion =
-                      tr("Download version %1").arg(version.toString());
+                      tr("&Update available: %1").arg(version.toString());
                     m_appUpdates->setText(newVersion);
                     m_appUpdates->setVisible(true);
 
@@ -167,14 +155,13 @@ void TrayIcon::initMenu()
                     // visibility is modified Force menu refresh by removing and
                     // re-adding the action
                     m_menu->removeAction(m_appUpdates);
-                    m_menu->insertAction(m_infoAction, m_appUpdates);
+                    m_menu->insertAction(m_quitAction, m_appUpdates);
                 }
             });
-    updateCheckUpdatesMenuVisibility();
 #endif
 
-    QAction* quitAction = new QAction(tr("&Quit"), this);
-    connect(quitAction, &QAction::triggered, qApp, &QCoreApplication::quit);
+    m_quitAction = new QAction(tr("&Quit"), this);
+    connect(m_quitAction, &QAction::triggered, qApp, &QCoreApplication::quit);
 
 #ifdef ENABLE_IMGUR
     // recent screenshots
@@ -184,32 +171,31 @@ void TrayIcon::initMenu()
             Flameshot::instance(),
             &Flameshot::history);
 #endif
-    auto* openSavePathAction = new QAction(tr("&Open Save Path"), this);
+    auto* openSavePathAction = new QAction(tr("Screenshots &folder"), this);
     connect(openSavePathAction,
             &QAction::triggered,
             Flameshot::instance(),
             &Flameshot::openSavePath);
 
+    // About and the check for updates are in the Settings window; the launcher
+    // and the choice of a monitor are left to the command line.
     m_menu->addAction(m_captureAction);
-    m_menu->addAction(m_launcherAction);
     m_menu->addSeparator();
 #ifdef ENABLE_IMGUR
     m_menu->addAction(recentAction);
 #endif
     m_menu->addAction(openSavePathAction);
-    m_menu->addSeparator();
     m_menu->addAction(configAction);
     m_menu->addSeparator();
 #if !defined(DISABLE_UPDATE_CHECKER)
     m_menu->addAction(m_appUpdates);
 #endif
-    m_menu->addAction(m_infoAction);
-    m_menu->addSeparator();
-    m_menu->addAction(quitAction);
+    m_menu->addAction(m_quitAction);
 }
 
 void TrayIcon::updateCaptureActionShortcut()
 {
+    // The capture shortcut is a setting on macOS and Windows only
 #if defined(Q_OS_MACOS)
     if (!m_captureAction) {
         return;
@@ -217,65 +203,30 @@ void TrayIcon::updateCaptureActionShortcut()
 
     QString shortcut = ConfigHandler().shortcut("TAKE_SCREENSHOT");
     m_captureAction->setShortcut(QKeySequence(shortcut));
-#endif
-}
-
-#if !defined(DISABLE_UPDATE_CHECKER)
-void TrayIcon::updateCheckUpdatesMenuVisibility()
-{
-    if (m_appUpdates == nullptr) {
+#elif defined(Q_OS_WIN)
+    if (!m_captureAction) {
         return;
     }
 
-    bool autoCheckEnabled = ConfigHandler().checkForUpdates();
-    if (autoCheckEnabled) {
-        // When auto-check is enabled, hide the menu item initially
-        // It will be shown when a new version is available via a callback
-        m_appUpdates->setVisible(false);
-    } else {
-        m_appUpdates->setVisible(true);
-        m_appUpdates->setText(tr("Check for updates"));
+    // Only shown, after a tab as menus show shortcuts: the key itself is a
+    // global hotkey (QHotkey), not the action's.
+    QString text = tr("&Take screenshot");
+    QKeySequence keys(ConfigHandler().shortcut("TAKE_SCREENSHOT"));
+    if (!keys.isEmpty()) {
+        QKeyCombination combination = keys[0];
+        QString keysText;
+        // Windows calls Meta the Windows key, and names it first
+        Qt::KeyboardModifiers modifiers = combination.keyboardModifiers();
+        if (modifiers.testFlag(Qt::MetaModifier)) {
+            modifiers.setFlag(Qt::MetaModifier, false);
+            combination = QKeyCombination(modifiers, combination.key());
+            keysText = QStringLiteral("Win+");
+        }
+        QKeySequence sequence(combination);
+        keysText += sequence.toString(QKeySequence::NativeText);
+        text += QLatin1Char('\t') + keysText;
     }
-}
-#endif
-
-void TrayIcon::initScreenMenu()
-{
-#ifndef Q_OS_MACOS
-    const QList<QScreen*> screens = QGuiApplication::screens();
-    if (screens.size() <= 1) {
-        return;
-    }
-
-    m_screenMenu = new QMenu(tr("Select Screen"));
-
-    QList<QAction*> actions = m_menu->actions();
-    int index = actions.indexOf(m_launcherAction);
-    if (index >= 0 && index + 1 < actions.size()) {
-        m_menu->insertMenu(actions[index + 1], m_screenMenu);
-    } else {
-        m_menu->addMenu(m_screenMenu);
-    }
-
-    QScreen* currentScreen = QGuiAppCurrentScreen().currentScreen();
-    int currentIndex = screens.indexOf(currentScreen);
-
-    for (int i = 0; i < screens.size(); ++i) {
-        QScreen* screen = screens[i];
-        QRect geom = screen->geometry();
-        QString screenDescription = tr("Monitor %1: %2 (%3x%4)")
-                                      .arg(i + 1)
-                                      .arg(screen->name())
-                                      .arg(geom.width())
-                                      .arg(geom.height());
-
-        QAction* screenAction = m_screenMenu->addAction(screenDescription);
-        connect(screenAction, &QAction::triggered, this, [this, i]() {
-            // Wait and hide the menu
-            QTimer::singleShot(
-              100, this, [this, i]() { startGuiCaptureOnScreen(i); });
-        });
-    }
+    m_captureAction->setText(text);
 #endif
 }
 
@@ -285,11 +236,4 @@ void TrayIcon::startGuiCapture()
 #if !defined(DISABLE_UPDATE_CHECKER)
     FlameshotDaemon::instance()->showUpdateNotificationIfAvailable(widget);
 #endif
-}
-
-void TrayIcon::startGuiCaptureOnScreen(int screenIndex)
-{
-    CaptureRequest req(CaptureRequest::GRAPHICAL_MODE, 400);
-    req.setSelectedMonitor(screenIndex);
-    Flameshot::instance()->requestCapture(req);
 }

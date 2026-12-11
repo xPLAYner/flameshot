@@ -235,6 +235,22 @@ void FlameshotDaemon::getLatestAvailableVersion()
 {
     // This features is required for MacOS and Windows user and for Linux users
     // who installed Flameshot not from the repository.
+    requestLatestVersion();
+
+    // check for updates each 24 hours
+    QTimer::singleShot(1000 * 60 * 60 * 24, [this]() {
+        if (ConfigHandler().checkForUpdates()) {
+            this->getLatestAvailableVersion();
+        }
+    });
+}
+
+/**
+ * @brief Ask for the latest release, without the daily repeat of
+ * getLatestAvailableVersion.
+ */
+void FlameshotDaemon::requestLatestVersion()
+{
     QNetworkRequest requestCheckUpdates(QUrl(FLAMESHOT_APP_VERSION_URL));
     if (nullptr == m_networkCheckUpdates) {
         m_networkCheckUpdates = new QNetworkAccessManager(this);
@@ -244,13 +260,30 @@ void FlameshotDaemon::getLatestAvailableVersion()
                 &FlameshotDaemon::handleReplyCheckUpdates);
     }
     m_networkCheckUpdates->get(requestCheckUpdates);
+}
 
-    // check for updates each 24 hours
-    QTimer::singleShot(1000 * 60 * 60 * 24, [this]() {
-        if (ConfigHandler().checkForUpdates()) {
-            this->getLatestAvailableVersion();
-        }
-    });
+/**
+ * @brief Check for a newer version now, whether the automatic check is on or
+ * not (the button in Settings > About).
+ *
+ * A newer version's release page is opened; the result is told with
+ * updateCheckFinished.
+ */
+void FlameshotDaemon::checkForUpdatesNow()
+{
+    m_showManualCheckAppUpdateStatus = true;
+    requestLatestVersion();
+}
+
+/**
+ * @brief Open the release page of the newer version a check has found, if any
+ * (the tray's Update available item).
+ */
+void FlameshotDaemon::openLatestRelease()
+{
+    if (!m_appLatestUrl.isEmpty()) {
+        QDesktopServices::openUrl(QUrl(m_appLatestUrl));
+    }
 }
 
 void FlameshotDaemon::checkForUpdates()
@@ -413,6 +446,7 @@ void FlameshotDaemon::enableTrayIcon(bool enable)
 #if !defined(DISABLE_UPDATE_CHECKER)
 void FlameshotDaemon::handleReplyCheckUpdates(QNetworkReply* reply)
 {
+    reply->deleteLater();
     if (!ConfigHandler().checkForUpdates() &&
         !m_showManualCheckAppUpdateStatus) {
         return;
@@ -430,20 +464,19 @@ void FlameshotDaemon::handleReplyCheckUpdates(QNetworkReply* reply)
             m_appLatestUrl = json["html_url"].toString();
             if (m_showManualCheckAppUpdateStatus) {
                 QDesktopServices::openUrl(QUrl(m_appLatestUrl));
+                QString result = tr("Version %1 is available");
+                emit updateCheckFinished(result.arg(m_appLatestVersion));
             }
         } else if (m_showManualCheckAppUpdateStatus) {
-            sendTrayNotification(tr("You have the latest version"),
-                                 "Flameshot");
+            emit updateCheckFinished(tr("You have the latest version"));
         }
     } else {
         qWarning() << "Failed to get information about the latest version. "
                    << reply->errorString();
         if (m_showManualCheckAppUpdateStatus) {
-            if (FlameshotDaemon::instance()) {
-                FlameshotDaemon::instance()->sendTrayNotification(
-                  tr("Failed to get information about the latest version."),
-                  "Flameshot");
-            }
+            QString result =
+              tr("Failed to get information about the latest version.");
+            emit updateCheckFinished(result);
         }
     }
     m_showManualCheckAppUpdateStatus = false;
